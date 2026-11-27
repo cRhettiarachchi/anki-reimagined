@@ -32,3 +32,17 @@ body {
         overflow-wrap: anywhere;
     }
 }
+
+.manual-status button {
+    border: 0;
+    box-shadow: none;
+    background: transparent;
+    color: var(--fg-link);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.manual-study [hidden] {
+    display: none;
+}

@@ -59,6 +59,7 @@ actions-add-note = Add Note
 actions-update-tag = Update Tag
 actions-update-note = Update Note
 actions-update-card = Update Card
+actions-change-card-mark = Change Card Mark
 actions-update-deck = Update Deck
 actions-forget-card = Reset Card
 actions-build-filtered-deck = Build Deck

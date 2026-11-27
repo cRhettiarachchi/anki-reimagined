@@ -83,3 +83,72 @@ def test_manual_study_revisits_edited_future_cards_without_grading(
         assert study.card().id == second
     finally:
         col.close()
+
+
+def test_classifying_one_sibling_advances_and_empty_lists_stay_accessible(
+    qapp, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from anki.cards_pb2 import ManualStudyStatus as Status
+    from aqt.operations import CollectionOp
+
+    col = Collection(str(tmp_path / "collection.anki2"))
+    try:
+        parent = col.decks.id("Words")
+        child = col.decks.id("Words::Reverse")
+        model = next(
+            m for m in col.models.all() if len(m["tmpls"]) == len(m["flds"]) == 2
+        )
+        note = col.new_note(model)
+        note.fields = ["Island", "Shima"]
+        col.add_note(note, parent)
+        first, second = sorted(note.card_ids())
+        col.set_deck([second], child)
+        mw = MagicMock()
+        mw.col = col
+        mw.state = "manualStudy"
+        study = mw.manual_study = ManualStudy(mw, parent)
+        monkeypatch.setattr(
+            QueryOp, "run_in_background", lambda op: op._success(op._op(col))
+        )
+        monkeypatch.setattr(
+            CollectionOp,
+            "run_in_background",
+            lambda op, **kwargs: op._success(op._op(col)),
+        )
+        monkeypatch.setattr(study, "_display_card", lambda: None)
+        monkeypatch.setattr("aqt.manualstudy.tr", col.tr)
+        monkeypatch.setattr("aqt.manualstudy.tooltip", lambda *args, **kwargs: None)
+        study.refresh()
+        assert study.card().id == first
+
+        study.mark(Status.FAMILIAR)
+        assert study.card().id == second
+        # A double-click delivered after advancing cannot classify its sibling.
+        study._command(f"mark-known:{first}")
+        assert study.card().id == second
+        study.mark(Status.KNOWN)
+        assert study.card() is None
+        study.open_list(Status.KNOWN)
+        assert study.card().id == second
+        study.flip()
+        assert study.state() == "answer"
+        study.mark(Status.FAMILIAR)
+        assert study.card() is None
+        study.open_list(Status.FAMILIAR)
+        assert study.card().id == first
+        assert study.state() == "question"
+        study.mark(Status.UNMARKED)
+        assert study.card().id == second
+        study.open_list(Status.UNMARKED)
+        assert study.card().id == first
+
+        col.undo()
+        study.refresh()
+        assert study.card() is None
+        study.open_list(Status.FAMILIAR)
+        assert study.card().id == first
+        study.move(1)
+        assert study.card().id == second
+        assert list(col._backend.get_manual_study_cards(child).familiar) == [second]
+    finally:
+        col.close()

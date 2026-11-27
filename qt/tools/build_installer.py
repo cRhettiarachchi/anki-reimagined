@@ -378,8 +378,9 @@ def package(args: argparse.Namespace) -> None:
         env=get_briefcase_environ(),
     )
     package_path = next((out_dir / "dist").iterdir())
+    product = "anki-reimagined-r2" if sys.platform == "darwin" else "anki"
     package_path.rename(
-        package_path.with_stem(f"anki-{version}{get_platform_suffix()}")
+        package_path.with_stem(f"{product}-{version}{get_platform_suffix()}")
     )
 
 

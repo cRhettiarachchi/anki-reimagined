@@ -109,3 +109,62 @@ def test_gendeck():
     note["Text"] += "{{c4::four}}"
     note.flush()
     assert note.cards()[3].did == newId
+
+
+def test_manual_mark_preserves_other_card_data_through_undo_and_reopen(tmp_path):
+    import json
+
+    from anki.cards_pb2 import ManualStudyStatus as Status
+    from anki.collection import Collection
+
+    path = str(tmp_path / "collection.anki2")
+    col = Collection(path)
+    try:
+        deck = col.decks.id("Japanese")
+        note = col.new_note(col.models.current())
+        note.fields[0] = "海"
+        col.add_note(note, deck)
+        (cid,) = note.card_ids()
+        col.sched.set_due_date([cid], "15!")
+        col.set_user_flag_for_cards(5, [cid])
+        card = col.get_card(cid)
+        # Use the entire add-on data allowance, including a same-named key.
+        card.custom_data = '{"arMark":"' + "x" * 87 + '"}'
+        assert len(card.custom_data) == 100
+        col.update_card(card)
+        col.db.execute(
+            """update cards set data = json_set(data, '$.foreign', json('[1,2]'),
+               '$.s', 123.4567890123) where id = ?""",
+            cid,
+        )
+
+        def snapshot():
+            rows = col.db.all(
+                """select id,nid,did,ord,type,queue,due,ivl,factor,reps,lapses,
+                   left,odue,odid,flags,data from cards order by id"""
+            )
+            *columns, data = rows[0]
+            data = json.loads(data)
+            data.pop("arMark", None)
+            return columns, data, col.db.all("select * from revlog order by id")
+
+        before = snapshot()
+        assert before[2]
+        col._backend.set_manual_study_status(
+            card_id=cid, deck_id=deck, expected=Status.UNMARKED, status=Status.KNOWN
+        )
+        assert snapshot() == before
+        col.undo()
+        assert list(col._backend.get_manual_study_cards(deck).unmarked) == [cid]
+        assert snapshot() == before
+        col.redo()
+        assert snapshot() == before
+    finally:
+        col.close()
+
+    col = Collection(path)
+    try:
+        assert list(col._backend.get_manual_study_cards(deck).known) == [cid]
+        assert snapshot() == before
+    finally:
+        col.close()

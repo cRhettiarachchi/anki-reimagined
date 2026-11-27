@@ -9,6 +9,8 @@ use std::convert::TryFrom;
 use std::fmt;
 use std::result;
 
+use anki_proto::cards::ManualStudyCards;
+use anki_proto::cards::ManualStudyStatus;
 use anki_proto::stats::CardEntry;
 use rusqlite::named_params;
 use rusqlite::params;
@@ -95,6 +97,7 @@ fn row_to_card(row: &Row) -> result::Result<Card, rusqlite::Error> {
         desired_retention: data.fsrs_desired_retention,
         decay: data.decay,
         last_review_time: data.last_review_time,
+        manual_study_status: data.manual_study_status(),
         custom_data: data.custom_data,
     })
 }
@@ -122,6 +125,44 @@ fn row_to_new_card(row: &Row) -> result::Result<NewCard, rusqlite::Error> {
 }
 
 impl super::SqliteStorage {
+    /// Patch only our key, including on undo. The rest of the data column can
+    /// contain precise scheduler values and opaque JSON from other clients.
+    pub(crate) fn set_manual_study_status(
+        &self,
+        id: CardId,
+        status: ManualStudyStatus,
+        mtime: TimestampSecs,
+        usn: Usn,
+    ) -> Result<()> {
+        let count = self
+            .db
+            .prepare_cached(include_str!("set_manual_study_status.sql"))?
+            .execute(params![status as i32, mtime, usn, id])?;
+        crate::require!(count == 1, "card data must be a JSON object");
+        Ok(())
+    }
+
+    pub(crate) fn manual_study_cards(&self, deck: &Deck) -> Result<ManualStudyCards> {
+        let mut sql = String::from("select id, data from cards where did in ");
+        ids_to_string(&mut sql, self.deck_id_with_children(deck)?);
+        sql.push_str(" order by id");
+        let mut statement = self.db.prepare(&sql)?;
+        let mut rows = statement.query([])?;
+        let mut cards = ManualStudyCards {
+            deck_name: deck.human_name(),
+            ..Default::default()
+        };
+        while let Some(row) = rows.next()? {
+            let list = match row.get::<_, CardData>(1)?.manual_study_status() {
+                ManualStudyStatus::Unmarked => &mut cards.unmarked,
+                ManualStudyStatus::Familiar => &mut cards.familiar,
+                ManualStudyStatus::Known => &mut cards.known,
+            };
+            list.push(row.get(0)?);
+        }
+        Ok(cards)
+    }
+
     pub fn get_card(&self, cid: CardId) -> Result<Option<Card>> {
         self.db
             .prepare_cached(concat!(include_str!("get_card.sql"), " where id = ?"))?

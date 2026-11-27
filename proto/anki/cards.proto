@@ -6,6 +6,7 @@ syntax = "proto3";
 package anki.cards;
 
 import "anki/collection.proto";
+import "anki/decks.proto";
 
 option java_multiple_files = true;
 
@@ -15,6 +16,8 @@ service CardsService {
   rpc RemoveCards(RemoveCardsRequest) returns (collection.OpChangesWithCount);
   rpc SetDeck(SetDeckRequest) returns (collection.OpChangesWithCount);
   rpc SetFlag(SetFlagRequest) returns (collection.OpChangesWithCount);
+  rpc GetManualStudyCards(decks.DeckId) returns (ManualStudyCards);
+  rpc SetManualStudyStatus(SetManualStudyStatusRequest) returns (collection.OpChangesWithCount);
 }
 
 // Implicitly includes any of the above methods that are not listed in the
@@ -77,4 +80,24 @@ message SetDeckRequest {
 message SetFlagRequest {
   repeated int64 card_ids = 1;
   uint32 flag = 2;
+}
+
+enum ManualStudyStatus {
+  UNMARKED = 0;
+  FAMILIAR = 1;
+  KNOWN = 2;
+}
+
+message ManualStudyCards {
+  string deck_name = 1;
+  repeated int64 unmarked = 2;
+  repeated int64 familiar = 3;
+  repeated int64 known = 4;
+}
+
+message SetManualStudyStatusRequest {
+  int64 card_id = 1;
+  int64 deck_id = 2;
+  ManualStudyStatus expected = 3;
+  ManualStudyStatus status = 4;
 }

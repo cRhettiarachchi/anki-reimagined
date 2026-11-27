@@ -4,19 +4,22 @@
 from __future__ import annotations
 
 import json
-from bisect import bisect_left
+from bisect import bisect_left, insort
 
 from anki.cards import Card, CardId
-from anki.collection import Collection, OpChanges
+from anki.cards_pb2 import ManualStudyCards
+from anki.cards_pb2 import ManualStudyStatus as Status
+from anki.collection import OpChanges, OpChangesWithCount
 from anki.decks import DeckId
 from anki.errors import NotFoundError
 from aqt import AnkiQt
 from aqt.browser.previewer import CardPreview
-from aqt.operations import QueryOp
+from aqt.errors import show_exception
+from aqt.operations import CollectionOp, QueryOp
 from aqt.qt import QTimer
 from aqt.sound import av_player
 from aqt.toolbar import BottomBar
-from aqt.utils import tr
+from aqt.utils import shortcut, tooltip, tr
 
 
 class ManualStudy(CardPreview):
@@ -26,12 +29,23 @@ class ManualStudy(CardPreview):
         self.mw = mw
         self._web = mw.web
         self._deck_id = deck_id
-        self._ids: list[CardId] = []
+        self._view = Status.UNMARKED
+        self._groups: dict[Status.V, list[int]] = {
+            Status.UNMARKED: [],
+            Status.FAMILIAR: [],
+            Status.KNOWN: [],
+        }
+        self._writing = False
+        self._loading = False
         self._index = 0
         self._card: Card | None = None
         self._deck_name = ""
         self._generation = 0
         self._refresh_pending = False
+
+    @property
+    def _ids(self) -> list[int]:
+        return self._groups[self._view]
 
     def card(self) -> Card | None:
         return self._card
@@ -46,20 +60,29 @@ class ManualStudy(CardPreview):
                 ("Space", self.flip),
                 ("E", self.edit),
                 ("R", self.replay),
-                ("Escape", lambda: self.mw.moveToState("deckBrowser")),
+                ("F", lambda: self.mark(Status.FAMILIAR)),
+                ("K", lambda: self.mark(Status.KNOWN)),
+                ("U", lambda: self.mark(Status.UNMARKED)),
+                ("Escape", self._back),
             ]
         )
         button = self.mw.button
         controls = f"""
 <div class="manual-study">
     <div class="manual-status" aria-live="polite">
-        <strong id="deck-name"></strong><span id="position"></span>
+        <strong id="deck-name"></strong><span id="list-name"></span><span id="position"></span>
+        {button("view-deck", tr.qt_misc_back_to_deck(), id="view-deck", extra="hidden")}
+        {button("view-familiar", tr.qt_misc_familiar(), id="view-familiar")}
+        {button("view-known", tr.qt_misc_known(), id="view-known")}
     </div>
     <div class="manual-controls">
         {button("previous", tr.qt_misc_previous_card(), "←", id="previous", extra="disabled")}
         {button("flip", tr.studying_show_answer(), "Space", id="flip", extra="disabled")}
         {button("next", tr.qt_misc_next_card(), "→", id="next", extra="disabled")}
         {button("edit", tr.studying_edit(), "E", id="edit", extra="disabled")}
+        {button("mark-familiar", tr.qt_misc_mark_familiar(), "F", id="mark-familiar", extra="disabled")}
+        {button("mark-known", tr.qt_misc_mark_known(), "K", id="mark-known", extra="disabled")}
+        {button("unmark", tr.qt_misc_unmark(), "U", id="unmark", extra="hidden")}
         {button("add", tr.actions_add_note(), id="add", extra="hidden")}
     </div>
 </div>"""
@@ -67,7 +90,9 @@ class ManualStudy(CardPreview):
         self.mw.web.setFocus()
         self.refresh()
 
-    def op_executed(self, changes: OpChanges) -> None:
+    def op_executed(self, changes: OpChanges, handler: object | None = None) -> None:
+        if handler is self:
+            return
         if (
             changes.card
             or changes.note_text
@@ -94,39 +119,103 @@ class ManualStudy(CardPreview):
         self._generation += 1
         generation = self._generation
 
-        def load(col: Collection) -> tuple[str | None, list[CardId]]:
-            name = col.decks.name_if_exists(self._deck_id)
-            return name, sorted(
-                col.decks.cids(self._deck_id, children=True)
-            ) if name else []
+        self._loading = True
 
-        def loaded(result: tuple[str | None, list[CardId]]) -> None:
-            if (
-                self.mw.state != "manualStudy"
-                or self.mw.manual_study is not self
-                or self._generation != generation
-                or not self.mw.col
-            ):
+        def loaded(cards: ManualStudyCards) -> None:
+            if not self._active() or self._generation != generation:
                 return
-            name, ids = result
-            if name is None:
+            self._loading = False
+            if not cards.deck_name:
                 self.mw.moveToState("deckBrowser")
                 return
-            self._deck_name = name
-            current = self._card.id if self._card else None
-            self._ids = ids
-            self._index = (
-                min(bisect_left(ids, current), len(ids) - 1) if ids and current else 0
-            )
+            self._deck_name = cards.deck_name
+            self._groups = {
+                Status.UNMARKED: list(cards.unmarked),
+                Status.FAMILIAR: list(cards.familiar),
+                Status.KNOWN: list(cards.known),
+            }
+            self._select_nearest(self._card.id if self._card else None)
+
+        QueryOp(
+            parent=self.mw,
+            op=lambda col: col._backend.get_manual_study_cards(self._deck_id),
+            success=loaded,
+        ).run_in_background()
+
+    def _active(self) -> bool:
+        return (
+            self.mw.state == "manualStudy"
+            and self.mw.manual_study is self
+            and bool(self.mw.col)
+        )
+
+    def _select_nearest(self, anchor: CardId | None) -> None:
+        ids = self._ids
+        self._index = (
+            min(bisect_left(ids, anchor), len(ids) - 1)
+            if ids and anchor is not None
+            else 0
+        )
+        self._load_current()
+
+    def open_list(self, view: Status.V) -> None:
+        if not self._writing and self._view != view:
+            self._view = view
+            self._index = 0
             self._load_current()
 
-        QueryOp(parent=self.mw, op=load, success=loaded).run_in_background()
+    def _back(self) -> None:
+        if self._view == Status.UNMARKED:
+            self.mw.moveToState("deckBrowser")
+        else:
+            self.open_list(Status.UNMARKED)
+
+    def mark(self, target: Status.V) -> None:
+        if self._writing or not self._card or target == self._view:
+            return
+        cid = self._card.id
+        source = self._view
+        self._writing = True
+        self._update_controls()
+
+        def moved(result: OpChangesWithCount) -> None:
+            self._writing = False
+            if not self._active():
+                return
+            if not result.count or self._loading:
+                # A concurrent change can remove the card or invalidate a queued read.
+                self.refresh()
+                return
+            src = self._groups[source]
+            idx = bisect_left(src, cid)
+            if idx == len(src) or src[idx] != cid:
+                self.refresh()
+                return
+            src.pop(idx)
+            insort(self._groups[target], cid)
+            self._select_nearest(cid)
+            tooltip(
+                tr.qt_misc_undo_move_hint(shortcut=shortcut("Ctrl+Z")), parent=self.mw
+            )
+
+        def failed(exc: Exception) -> None:
+            self._writing = False
+            if self._active():
+                self.refresh()
+            show_exception(parent=self.mw, exception=exc)
+
+        CollectionOp(
+            parent=self.mw,
+            op=lambda col: col._backend.set_manual_study_status(
+                card_id=cid, deck_id=self._deck_id, expected=source, status=target
+            ),
+        ).success(moved).failure(failed).run_in_background(initiator=self)
 
     def _load_current(self) -> None:
         old = self._card
         if self._ids:
             try:
-                self._card = self.mw.col.get_card(self._ids[self._index])
+                self._card = self.mw.col.get_card(CardId(self._ids[self._index]))
             except NotFoundError:
                 # A deletion can land after the ID query or between two key presses.
                 self.refresh()
@@ -141,9 +230,15 @@ class ManualStudy(CardPreview):
             self._state = "question"
             av_player.stop_and_clear_queue()
             self._update_flag_and_mark_icons(None)
-            self.mw.web.eval(
-                f'_showQuestion({json.dumps(tr.qt_misc_deck_is_empty())}, "", "");'
-            )
+            if self._view == Status.FAMILIAR:
+                message = tr.qt_misc_no_familiar_cards()
+            elif self._view == Status.KNOWN:
+                message = tr.qt_misc_no_known_cards()
+            elif any(self._groups.values()):
+                message = tr.qt_misc_all_cards_marked()
+            else:
+                message = tr.qt_misc_deck_is_empty()
+            self.mw.web.eval(f'_showQuestion({json.dumps(message)}, "", "");')
         self._update_controls()
 
     def _update_controls(self) -> None:
@@ -158,24 +253,45 @@ class ManualStudy(CardPreview):
             if self._state == "question"
             else tr.qt_misc_show_question()
         )
+        names = {
+            Status.UNMARKED: "",
+            Status.FAMILIAR: tr.qt_misc_familiar(),
+            Status.KNOWN: tr.qt_misc_known(),
+        }
+        view = self._view
+        cid = str(self._card.id) if self._card else ""
         self.mw.bottomWeb.eval(f"""
 (() => {{
     const el = id => document.getElementById(id);
     el("deck-name").textContent = {json.dumps(self._deck_name)};
+    el("list-name").textContent = {json.dumps(names[view])};
+    el("list-name").hidden = {json.dumps(view == Status.UNMARKED)};
+    el("view-deck").hidden = {json.dumps(view == Status.UNMARKED)};
+    el("view-familiar").hidden = {json.dumps(view == Status.FAMILIAR)};
+    el("view-known").hidden = {json.dumps(view == Status.KNOWN)};
+    el("view-familiar").textContent = {json.dumps(f"{names[Status.FAMILIAR]} ({len(self._groups[Status.FAMILIAR])})")};
+    el("view-known").textContent = {json.dumps(f"{names[Status.KNOWN]} ({len(self._groups[Status.KNOWN])})")};
     el("position").textContent = {json.dumps(position)};
     el("flip").textContent = {json.dumps(flip)};
     el("previous").disabled = {json.dumps(self._index == 0)};
     el("next").disabled = {json.dumps(self._index + 1 >= count)};
     for (const id of ["previous", "flip", "next", "edit"]) el(id).hidden = {json.dumps(not count)};
     el("flip").disabled = el("edit").disabled = {json.dumps(not count)};
-    el("add").hidden = {json.dumps(bool(count))};
+    el("mark-familiar").hidden = {json.dumps(not count or view == Status.FAMILIAR)};
+    el("mark-known").hidden = {json.dumps(not count or view == Status.KNOWN)};
+    el("unmark").hidden = {json.dumps(not count or view == Status.UNMARKED)};
+    for (const id of ["mark-familiar", "mark-known", "unmark"]) {{
+        el(id).disabled = {json.dumps(self._writing or not count)};
+        el(id).onclick = () => pycmd(id + ":" + {json.dumps(cid)});
+    }}
+    el("add").hidden = {json.dumps(bool(count) or view != Status.UNMARKED)};
 }})();
 """)
         self.mw.bottomWeb.adjustHeightToFit()
 
     def move(self, offset: int) -> None:
         index = self._index + offset
-        if 0 <= index < len(self._ids):
+        if not self._writing and 0 <= index < len(self._ids):
             self._index = index
             self._load_current()
 
@@ -195,7 +311,23 @@ class ManualStudy(CardPreview):
     def _command(self, cmd: str) -> None:
         if self.mw.state != "manualStudy" or self.mw.manual_study is not self:
             return
-        if cmd == "previous":
+        action, _, cid = cmd.partition(":")
+        marks = {
+            "mark-familiar": Status.FAMILIAR,
+            "mark-known": Status.KNOWN,
+            "unmark": Status.UNMARKED,
+        }
+        if action in marks:
+            # A delayed click from the old footer must only refer to that card.
+            if self._card and str(self._card.id) == cid:
+                self.mark(marks[action])
+        elif cmd == "view-deck":
+            self.open_list(Status.UNMARKED)
+        elif cmd == "view-familiar":
+            self.open_list(Status.FAMILIAR)
+        elif cmd == "view-known":
+            self.open_list(Status.KNOWN)
+        elif cmd == "previous":
             self.move(-1)
         elif cmd == "next":
             self.move(1)

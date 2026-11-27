@@ -34,6 +34,7 @@ pub enum Op {
     SetDueDate,
     GradeNow,
     SetFlag,
+    SetManualStudyStatus,
     SortCards,
     Suspend,
     ToggleLoadBalancer,
@@ -78,6 +79,7 @@ impl Op {
             Op::UpdateTag => tr.actions_update_tag(),
             Op::SetCardDeck => tr.browsing_change_deck(),
             Op::SetFlag => tr.actions_set_flag(),
+            Op::SetManualStudyStatus => tr.actions_change_card_mark(),
             Op::FindAndReplace => tr.browsing_find_and_replace(),
             Op::ClearUnusedTags => tr.browsing_clear_unused_tags(),
             Op::SortCards => tr.actions_reposition(),
@@ -167,7 +169,7 @@ impl OpChanges {
 
     pub fn requires_study_queue_rebuild(&self) -> bool {
         let c = &self.changes;
-        (c.card && self.op != Op::SetFlag)
+        (c.card && !matches!(self.op, Op::SetFlag | Op::SetManualStudyStatus))
             || c.deck
             || (c.config
                 && matches!(

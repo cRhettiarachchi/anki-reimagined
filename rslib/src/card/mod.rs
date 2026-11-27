@@ -8,6 +8,7 @@ use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::collections::HashSet;
 
+use anki_proto::cards::ManualStudyStatus;
 use fsrs::MemoryState;
 use num_enum::TryFromPrimitive;
 use serde_repr::Deserialize_repr;
@@ -104,6 +105,7 @@ pub struct Card {
     /// JSON object or empty; exposed through the reviewer for persisting custom
     /// state
     pub(crate) custom_data: String,
+    pub(crate) manual_study_status: ManualStudyStatus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -154,6 +156,7 @@ impl Default for Card {
             decay: None,
             last_review_time: None,
             custom_data: String::new(),
+            manual_study_status: ManualStudyStatus::Unmarked,
         }
     }
 }
@@ -289,17 +292,15 @@ impl Collection {
     ) -> Result<OpOutput<()>> {
         if undoable {
             self.transact(Op::UpdateCard, |col| {
-                for mut card in cards {
-                    let existing = col.storage.get_card(card.id)?.or_not_found(card.id)?;
-                    col.update_card_inner(&mut card, existing, col.usn()?)?
+                for card in cards {
+                    col.update_card_from_client(card)?;
                 }
                 Ok(())
             })
         } else {
             self.transact_no_undo(|col| {
-                for mut card in cards {
-                    let existing = col.storage.get_card(card.id)?.or_not_found(card.id)?;
-                    col.update_card_inner(&mut card, existing, col.usn()?)?;
+                for card in cards {
+                    col.update_card_from_client(card)?;
                 }
                 Ok(OpOutput {
                     output: (),
@@ -313,6 +314,14 @@ impl Collection {
                 })
             })
         }
+    }
+
+    fn update_card_from_client(&mut self, mut card: Card) -> Result<()> {
+        let original = self.storage.get_card(card.id)?.or_not_found(card.id)?;
+        // The generic UpdateCards API predates manual marks. An editor or add-on
+        // may submit a card it loaded before a mark was changed.
+        card.manual_study_status = original.manual_study_status;
+        self.update_card_inner(&mut card, original, self.usn()?)
     }
 
     #[cfg(test)]

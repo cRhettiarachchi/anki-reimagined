@@ -81,6 +81,16 @@ qt-misc-next-card = Next
 qt-misc-show-question = Show Question
 qt-misc-deck-is-empty = This deck has no cards.
 qt-misc-scheduled-review = Scheduled Review
+qt-misc-familiar = Familiar
+qt-misc-known = Known
+qt-misc-mark-familiar = Mark Familiar
+qt-misc-mark-known = Mark Known
+qt-misc-unmark = Unmark
+qt-misc-back-to-deck = Back to deck
+qt-misc-no-familiar-cards = No familiar cards in this deck.
+qt-misc-no-known-cards = No known cards in this deck.
+qt-misc-all-cards-marked = All cards in this deck are marked.
+qt-misc-undo-move-hint = Card moved. Undo with { $shortcut }.
 
 ## deprecated- these strings will be removed in the future, and do not need
 ## to be translated

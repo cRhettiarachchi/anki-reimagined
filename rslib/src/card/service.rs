@@ -1,5 +1,7 @@
 // Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
+use anki_proto::cards::ManualStudyStatus;
+
 use crate::card::Card;
 use crate::card::CardId;
 use crate::card::CardQueue;
@@ -70,6 +72,52 @@ impl crate::services::CardsService for Collection {
         self.set_deck(&cids, deck_id).map(Into::into)
     }
 
+    fn get_manual_study_cards(
+        &mut self,
+        input: anki_proto::decks::DeckId,
+    ) -> error::Result<anki_proto::cards::ManualStudyCards> {
+        match self.storage.get_deck(input.did.into())? {
+            Some(deck) => self.storage.manual_study_cards(&deck),
+            None => Ok(Default::default()),
+        }
+    }
+
+    fn set_manual_study_status(
+        &mut self,
+        input: anki_proto::cards::SetManualStudyStatusRequest,
+    ) -> error::Result<anki_proto::collection::OpChangesWithCount> {
+        let expected =
+            ManualStudyStatus::try_from(input.expected).or_invalid("invalid source list")?;
+        let status =
+            ManualStudyStatus::try_from(input.status).or_invalid("invalid destination list")?;
+        self.transact(Op::SetManualStudyStatus, |col| {
+            let Some(original) = col.storage.get_card(input.card_id.into())? else {
+                return Ok(0);
+            };
+            if original.manual_study_status != expected || expected == status {
+                return Ok(0);
+            }
+            let Some(deck) = col.storage.get_deck(input.deck_id.into())? else {
+                return Ok(0);
+            };
+            if !col
+                .storage
+                .deck_id_with_children(&deck)?
+                .contains(&original.deck_id)
+            {
+                return Ok(0);
+            }
+            col.set_manual_study_status_undoable(
+                &original,
+                status,
+                TimestampSecs::now(),
+                col.usn()?,
+            )?;
+            Ok(1)
+        })
+        .map(Into::into)
+    }
+
     fn set_flag(
         &mut self,
         input: anki_proto::cards::SetFlagRequest,
@@ -109,6 +157,7 @@ impl TryFrom<anki_proto::cards::Card> for Card {
             decay: c.decay,
             last_review_time: c.last_review_time_secs.map(TimestampSecs),
             custom_data: c.custom_data,
+            manual_study_status: ManualStudyStatus::Unmarked,
         })
     }
 }
@@ -177,6 +226,49 @@ mod tests {
     use crate::services::CardsService;
     use crate::tests::DeckAdder;
     use crate::tests::NoteAdder;
+
+    #[test]
+    fn manual_mark_checks_scope_and_survives_stale_client_updates() {
+        use anki_proto::cards::ManualStudyStatus;
+        use anki_proto::cards::SetManualStudyStatusRequest;
+        use anki_proto::cards::UpdateCardsRequest;
+
+        let mut col = Collection::new();
+        let note = NoteAdder::basic(&mut col).add(&mut col);
+        let cid = col.storage.card_ids_of_notes(&[note.id]).unwrap()[0];
+        let other = DeckAdder::new("Elsewhere").add(&mut col);
+        let before = col.storage.get_card(cid).unwrap().unwrap();
+        let mut request = SetManualStudyStatusRequest {
+            card_id: cid.0,
+            deck_id: other.id.0,
+            expected: ManualStudyStatus::Unmarked as i32,
+            status: ManualStudyStatus::Known as i32,
+        };
+        let write = |col: &mut Collection, request: &SetManualStudyStatusRequest| {
+            CardsService::set_manual_study_status(col, *request).unwrap()
+        };
+        assert_eq!(write(&mut col, &request).count, 0);
+        request.deck_id = before.deck_id.0;
+        let moved = write(&mut col, &request);
+        assert_eq!(moved.count, 1);
+        assert!(!moved.changes.unwrap().study_queues);
+        assert_eq!(write(&mut col, &request).count, 0);
+
+        let mut client_card: anki_proto::cards::Card = before.into();
+        client_card.flags = 3;
+        let changes = CardsService::update_cards(
+            &mut col,
+            UpdateCardsRequest {
+                cards: vec![client_card],
+                skip_undo_entry: false,
+            },
+        )
+        .unwrap();
+        assert!(changes.card);
+        let after = col.storage.get_card(cid).unwrap().unwrap();
+        assert_eq!(after.manual_study_status, ManualStudyStatus::Known);
+        assert_eq!(after.flags, 3);
+    }
 
     #[test]
     fn set_deck_reassigns_card_to_target_deck() {

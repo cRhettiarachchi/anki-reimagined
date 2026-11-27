@@ -1,12 +1,20 @@
 // Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
+use anki_proto::cards::ManualStudyStatus;
+
 use crate::prelude::*;
 
 #[derive(Debug)]
 pub(crate) enum UndoableCardChange {
     Added(Box<Card>),
     Updated(Box<Card>),
+    ManualStudyStatus {
+        id: CardId,
+        status: ManualStudyStatus,
+        mtime: TimestampSecs,
+        usn: Usn,
+    },
     Removed(Box<Card>),
     GraveAdded(Box<(CardId, Usn)>),
     GraveRemoved(Box<(CardId, Usn)>),
@@ -22,6 +30,15 @@ impl Collection {
                     .get_card(card.id)?
                     .or_invalid("card disappeared")?;
                 self.update_card_undoable(&mut card, current)
+            }
+            UndoableCardChange::ManualStudyStatus {
+                id,
+                status,
+                mtime,
+                usn,
+            } => {
+                let current = self.storage.get_card(id)?.or_not_found(id)?;
+                self.set_manual_study_status_undoable(&current, status, mtime, usn)
             }
             UndoableCardChange::Removed(card) => self.restore_deleted_card(*card),
             UndoableCardChange::GraveAdded(e) => self.remove_card_grave(e.0, e.1),
@@ -41,6 +58,24 @@ impl Collection {
             self.save_undo(UndoableCardChange::Added(Box::new(card.clone())));
         }
         Ok(added)
+    }
+
+    pub(super) fn set_manual_study_status_undoable(
+        &mut self,
+        card: &Card,
+        status: ManualStudyStatus,
+        mtime: TimestampSecs,
+        usn: Usn,
+    ) -> Result<()> {
+        self.storage
+            .set_manual_study_status(card.id, status, mtime, usn)?;
+        self.save_undo(UndoableCardChange::ManualStudyStatus {
+            id: card.id,
+            status: card.manual_study_status,
+            mtime: card.mtime,
+            usn: card.usn,
+        });
+        Ok(())
     }
 
     pub(super) fn update_card_undoable(&mut self, card: &mut Card, original: Card) -> Result<()> {

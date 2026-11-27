@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 
+use anki_proto::cards::ManualStudyStatus;
 use rusqlite::types::FromSql;
 use rusqlite::types::FromSqlError;
 use rusqlite::types::ValueRef;
@@ -59,6 +60,13 @@ pub(crate) struct CardData {
     /// state.
     #[serde(default, rename = "cd", skip_serializing_if = "meta_is_empty")]
     pub(crate) custom_data: String,
+
+    #[serde(
+        rename = "arMark",
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "default_on_invalid"
+    )]
+    manual_mark: Option<i32>,
 }
 
 impl CardData {
@@ -71,7 +79,15 @@ impl CardData {
             decay: card.decay,
             last_review_time: card.last_review_time,
             custom_data: card.custom_data.clone(),
+            manual_mark: (card.manual_study_status != ManualStudyStatus::Unmarked)
+                .then_some(card.manual_study_status as i32),
         }
+    }
+
+    pub(crate) fn manual_study_status(&self) -> ManualStudyStatus {
+        self.manual_mark
+            .and_then(|mark| ManualStudyStatus::try_from(mark).ok())
+            .unwrap_or_default()
     }
 
     pub(crate) fn from_str(s: &str) -> Self {
@@ -178,6 +194,7 @@ mod test {
             decay: Some(0.123456),
             last_review_time: None,
             custom_data: "".to_string(),
+            manual_mark: None,
         };
         assert_eq!(
             data.convert_to_json().unwrap(),

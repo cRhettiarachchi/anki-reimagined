@@ -810,12 +810,20 @@ class AnkiQt(QMainWindow):
     def _manualStudyState(self, oldState: MainWindowState) -> None:
         from aqt.manualstudy import ManualStudy
 
+        # The Tools menu also uses F for Create Filtered Deck. Keep its menu
+        # action available while reserving the single key for Mark Familiar.
+        action = self.form.actionCreateFiltered
+        self._filtered_deck_shortcuts = action.shortcuts()
+        action.setShortcuts(
+            [key for key in self._filtered_deck_shortcuts if key != QKeySequence("F")]
+        )
         self.manual_study = ManualStudy(self, self.col.decks.get_current_id())
         self.manual_study.show()
 
     def _manualStudyCleanup(self, newState: MainWindowState) -> None:
         aqt.sound.av_player.stop_and_clear_queue()
         self.web.allow_drops = False
+        self.form.actionCreateFiltered.setShortcuts(self._filtered_deck_shortcuts)
         del self.manual_study
 
     def _reviewState(self, oldState: MainWindowState) -> None:
@@ -879,7 +887,7 @@ class AnkiQt(QMainWindow):
         if self.state == "review":
             dirty = self.reviewer.op_executed(changes, handler, focused)
         elif self.state == "manualStudy":
-            self.manual_study.op_executed(changes)
+            self.manual_study.op_executed(changes, handler)
             dirty = False
         elif self.state == "overview":
             dirty = self.overview.op_executed(changes, handler, focused)

@@ -63,6 +63,7 @@ permission.camera = "Add-ons may access your camera."
 [tool.briefcase.app.anki.macOS]
 formal_name = "Anki Reimagined"
 bundle = "local.ankireimagined"
+build = "2"
 universal_build = false
 min_os_version = "13.0"
 entitlement."com.apple.security.cs.allow-jit" = true
