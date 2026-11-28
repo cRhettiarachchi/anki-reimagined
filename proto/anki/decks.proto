@@ -35,6 +35,7 @@ service DecksService {
   rpc FilteredDeckOrderLabels(generic.Empty) returns (generic.StringList);
   rpc SetCurrentDeck(DeckId) returns (collection.OpChanges);
   rpc GetCurrentDeck(generic.Empty) returns (Deck);
+  rpc ManualStudyDeckTree(generic.Empty) returns (DeckTreeNode);
 }
 
 // Implicitly includes any of the above methods that are not listed in the
@@ -174,6 +175,8 @@ message DeckTreeNode {
   uint32 total_including_children = 14;
 
   bool filtered = 16;
+  // Includes descendants. Populated by ManualStudyDeckTree.
+  uint32 unmarked_count = 17;
 
   // low index so key can be packed into a byte, but at bottom
   // to make debug output easier to read

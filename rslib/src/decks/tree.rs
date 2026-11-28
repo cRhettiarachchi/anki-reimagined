@@ -243,6 +243,20 @@ impl From<DeckTreeNode> for LegacyDueCounts {
 }
 
 impl Collection {
+    pub(crate) fn manual_study_deck_tree(&mut self) -> Result<DeckTreeNode> {
+        fn populate(node: &mut DeckTreeNode, counts: &HashMap<DeckId, u32>) -> u32 {
+            node.unmarked_count = counts.get(&DeckId(node.deck_id)).copied().unwrap_or(0);
+            for child in &mut node.children {
+                node.unmarked_count += populate(child, counts);
+            }
+            node.unmarked_count
+        }
+
+        let mut tree = self.deck_tree(None)?;
+        populate(&mut tree, &self.storage.unmarked_counts_by_deck()?);
+        Ok(tree)
+    }
+
     /// Get the deck tree.
     /// - If `timestamp` is provided, due counts for the provided timestamp will
     ///   be populated.
@@ -345,6 +359,37 @@ mod test {
     use super::*;
     use crate::deckconfig::DeckConfigId;
     use crate::error::Result;
+    use crate::tests::CardAdder;
+
+    #[test]
+    fn manual_study_tree_counts_unmarked_cards_in_each_subtree() -> Result<()> {
+        use anki_proto::cards::ManualStudyStatus;
+
+        let mut col = Collection::new();
+        let parent = col.get_or_create_normal_deck("Languages")?;
+        let child = col.get_or_create_normal_deck("Languages::Japanese")?;
+        let leaf = col.get_or_create_normal_deck("Languages::Japanese::Verbs")?;
+        let other = col.get_or_create_normal_deck("Music")?;
+        CardAdder::new().deck(parent.id).add(&mut col);
+        CardAdder::new().deck(child.id).siblings(2).add(&mut col);
+        let cards = CardAdder::new().deck(leaf.id).siblings(2).add(&mut col);
+        let marks = [ManualStudyStatus::Familiar, ManualStudyStatus::Known];
+        for (card, status) in cards.iter().zip(marks) {
+            col.storage
+                .set_manual_study_status(card.id, status, card.mtime, card.usn)?;
+        }
+        CardAdder::new().deck(other.id).add(&mut col);
+
+        let root = col.manual_study_deck_tree()?;
+        let parent = &root.children[0];
+        let child = &parent.children[0];
+        assert_eq!(root.unmarked_count, 4);
+        assert_eq!(parent.unmarked_count, 3);
+        assert_eq!(child.unmarked_count, 2);
+        assert_eq!(child.children[0].unmarked_count, 0);
+        assert_eq!(root.children[1].unmarked_count, 1);
+        Ok(())
+    }
 
     #[test]
     fn wellformed() -> Result<()> {

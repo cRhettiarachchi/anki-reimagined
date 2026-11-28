@@ -4,6 +4,7 @@
 pub(crate) mod data;
 pub(crate) mod filtered;
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::convert::TryFrom;
 use std::fmt;
@@ -140,6 +141,18 @@ impl super::SqliteStorage {
             .execute(params![status as i32, mtime, usn, id])?;
         crate::require!(count == 1, "card data must be a JSON object");
         Ok(())
+    }
+
+    pub(crate) fn unmarked_counts_by_deck(&self) -> Result<HashMap<DeckId, u32>> {
+        let mut counts = HashMap::new();
+        let mut statement = self.db.prepare_cached("select did, data from cards")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            if row.get::<_, CardData>(1)?.manual_study_status() == ManualStudyStatus::Unmarked {
+                *counts.entry(row.get(0)?).or_default() += 1;
+            }
+        }
+        Ok(counts)
     }
 
     pub(crate) fn manual_study_cards(&self, deck: &Deck) -> Result<ManualStudyCards> {

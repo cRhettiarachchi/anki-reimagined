@@ -90,7 +90,9 @@ class DeckBrowser:
     def op_executed(
         self, changes: OpChanges, handler: object | None, focused: bool
     ) -> bool:
-        if (changes.deck or changes.study_queues) and handler is not self:
+        if (
+            changes.deck or changes.card or changes.study_queues
+        ) and handler is not self:
             self._refresh_needed = True
 
         if focused:
@@ -159,7 +161,7 @@ class DeckBrowser:
 
             def get_data(col: Collection) -> RenderData:
                 return RenderData(
-                    tree=col.decks.deck_tree(),
+                    tree=col._backend.manual_study_deck_tree(),
                     current_deck_id=col.decks.get_current_id(),
                     sched_upgrade_required=not col.v3_scheduler(),
                 )
@@ -205,7 +207,10 @@ class DeckBrowser:
         self.web.eval("window.scrollTo(0, %d, 'instant');" % offset)
 
     def _renderDeckTree(self, top: DeckTreeNode) -> str:
-        buf = f"<tr><th align=start>{tr.decks_deck()}</th><th class=optscol></th></tr>"
+        buf = (
+            f"<tr><th align=start>{tr.decks_deck()}</th>"
+            f"<th class=count>{tr.qt_misc_unmarked()}</th><th class=optscol></th></tr>"
+        )
         buf += self._topLevelDragRow()
 
         ctx = RenderDeckNodeContext(current_deck_id=self._render_data.current_deck_id)
@@ -262,6 +267,7 @@ class DeckBrowser:
 
         # options
         buf += (
+            f"<td class=count>{node.unmarked_count}</td>"
             "<td align=center class=opts><a onclick='return pycmd(\"opts:%d\");'>"
             "<img src='/_anki/imgs/gears.svg' class=gears></a></td></tr>" % node.deck_id
         )
@@ -272,7 +278,7 @@ class DeckBrowser:
         return buf
 
     def _topLevelDragRow(self) -> str:
-        return "<tr class='top-level-drag-row'><td colspan='2'>&nbsp;</td></tr>"
+        return "<tr class='top-level-drag-row'><td colspan='3'>&nbsp;</td></tr>"
 
     # Options
     ##########################################################################

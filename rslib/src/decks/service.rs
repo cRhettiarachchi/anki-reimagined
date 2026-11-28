@@ -77,6 +77,10 @@ impl crate::services::DecksService for Collection {
             .map(Into::into)
     }
 
+    fn manual_study_deck_tree(&mut self) -> error::Result<anki_proto::decks::DeckTreeNode> {
+        self.manual_study_deck_tree()
+    }
+
     fn get_all_decks_legacy(&mut self) -> error::Result<generic::Json> {
         let decks = self.storage.get_all_decks_as_schema11()?;
         serde_json::to_vec(&decks)

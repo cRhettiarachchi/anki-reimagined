@@ -804,8 +804,8 @@ class AnkiQt(QMainWindow):
         self.overview.show()
 
     def open_selected_deck(self) -> None:
-        if deck := self._selectedDeck():
-            self.moveToState("overview" if deck["dyn"] else "manualStudy")
+        if self._selectedDeck():
+            self.moveToState("manualStudy")
 
     def _manualStudyState(self, oldState: MainWindowState) -> None:
         from aqt.manualstudy import ManualStudy

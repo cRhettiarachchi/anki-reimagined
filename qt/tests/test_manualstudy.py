@@ -49,7 +49,9 @@ def test_manual_study_revisits_edited_future_cards_without_grading(
         )
         monkeypatch.setattr(study, "_display_card", lambda: None)
         monkeypatch.setattr(study, "_update_controls", lambda: None)
+        monkeypatch.setattr(study, "_show_study_screen", lambda: None)
         study.refresh()
+        study._command("view-deck")
         study.move(-1)
         assert study.card().id == first
         study.flip()
@@ -118,7 +120,14 @@ def test_classifying_one_sibling_advances_and_empty_lists_stay_accessible(
         monkeypatch.setattr(study, "_display_card", lambda: None)
         monkeypatch.setattr("aqt.manualstudy.tr", col.tr)
         monkeypatch.setattr("aqt.manualstudy.tooltip", lambda *args, **kwargs: None)
-        study.refresh()
+        mw.button.side_effect = lambda command, label, **kwargs: label
+        monkeypatch.setattr(study, "_show_study_screen", lambda: None)
+        study.show()
+        assert study.card() is None
+        study._command("view-known")
+        assert study.card() is None
+        study._command("back")
+        study._command("view-deck")
         assert study.card().id == first
 
         study.mark(Status.FAMILIAR)
@@ -128,7 +137,9 @@ def test_classifying_one_sibling_advances_and_empty_lists_stay_accessible(
         assert study.card().id == second
         study.mark(Status.KNOWN)
         assert study.card() is None
-        study.open_list(Status.KNOWN)
+        study._command("back")
+        assert study.card() is None
+        study._command("view-known")
         assert study.card().id == second
         study.flip()
         assert study.state() == "answer"

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 from bisect import bisect_left, insort
 
@@ -29,7 +30,7 @@ class ManualStudy(CardPreview):
         self.mw = mw
         self._web = mw.web
         self._deck_id = deck_id
-        self._view = Status.UNMARKED
+        self._view: Status.V | None = None
         self._groups: dict[Status.V, list[int]] = {
             Status.UNMARKED: [],
             Status.FAMILIAR: [],
@@ -45,14 +46,47 @@ class ManualStudy(CardPreview):
 
     @property
     def _ids(self) -> list[int]:
-        return self._groups[self._view]
+        return self._groups[self._view] if self._view is not None else []
 
     def card(self) -> Card | None:
         return self._card
 
     def show(self) -> None:
         av_player.stop_and_clear_queue()
+        self._view = None
+        self._card = None
+        self.mw.web.allow_drops = False
+        self.mw.clearStateShortcuts()
+        self.mw.setStateShortcuts([("Escape", self._back)])
+        options = "".join(
+            self.mw.button(
+                command,
+                f"<span>{html.escape(label)}</span> <span id='{command}-count'></span>",
+                id=command,
+                extra="disabled",
+            )
+            for command, label in (
+                ("view-deck", tr.qt_misc_unmarked()),
+                ("view-familiar", tr.qt_misc_familiar()),
+                ("view-known", tr.qt_misc_known()),
+            )
+        )
+        self.mw.web.set_bridge_command(self._command, self)
+        self.mw.web.stdHtml(
+            f'<main class="study-groups"><h1 id="deck-name"></h1>'
+            f'<section aria-label="{html.escape(tr.qt_misc_study_groups())}">{options}</section></main>',
+            css=["css/deckbrowser.css"],
+            context=self,
+        )
+        BottomBar(self.mw, self.mw.bottomWeb).draw(
+            self.mw.button("back", tr.actions_decks()), self, self._command
+        )
+        self.mw.web.setFocus()
+        self.refresh()
+
+    def _show_study_screen(self) -> None:
         self._setup_web_view()
+        self.mw.clearStateShortcuts()
         self.mw.setStateShortcuts(
             [
                 ("Left", lambda: self.move(-1)),
@@ -71,7 +105,7 @@ class ManualStudy(CardPreview):
 <div class="manual-study">
     <div class="manual-status" aria-live="polite">
         <strong id="deck-name"></strong><span id="list-name"></span><span id="position"></span>
-        {button("view-deck", tr.qt_misc_back_to_deck(), id="view-deck", extra="hidden")}
+        {button("back", tr.qt_misc_study_groups(), id="back")}
         {button("view-familiar", tr.qt_misc_familiar(), id="view-familiar")}
         {button("view-known", tr.qt_misc_known(), id="view-known")}
     </div>
@@ -88,7 +122,6 @@ class ManualStudy(CardPreview):
 </div>"""
         BottomBar(self.mw, self.mw.bottomWeb).draw(controls, self, self._command)
         self.mw.web.setFocus()
-        self.refresh()
 
     def op_executed(self, changes: OpChanges, handler: object | None = None) -> None:
         if handler is self:
@@ -134,7 +167,20 @@ class ManualStudy(CardPreview):
                 Status.FAMILIAR: list(cards.familiar),
                 Status.KNOWN: list(cards.known),
             }
-            self._select_nearest(self._card.id if self._card else None)
+            if self._view is None:
+                self.mw.web.eval(f"""
+document.getElementById("deck-name").textContent = {json.dumps(cards.deck_name)};
+for (const [id, count] of Object.entries({{
+    "view-deck": {len(cards.unmarked)},
+    "view-familiar": {len(cards.familiar)},
+    "view-known": {len(cards.known)},
+}})) {{
+    document.getElementById(id + "-count").textContent = count;
+    document.getElementById(id).disabled = false;
+}}
+""")
+            else:
+                self._select_nearest(self._card.id if self._card else None)
 
         QueryOp(
             parent=self.mw,
@@ -159,19 +205,26 @@ class ManualStudy(CardPreview):
         self._load_current()
 
     def open_list(self, view: Status.V) -> None:
-        if not self._writing and self._view != view:
+        if not self._loading and not self._writing and self._view != view:
+            if self._view is None:
+                self._show_study_screen()
             self._view = view
             self._index = 0
             self._load_current()
 
     def _back(self) -> None:
-        if self._view == Status.UNMARKED:
+        if self._view is None:
             self.mw.moveToState("deckBrowser")
-        else:
-            self.open_list(Status.UNMARKED)
+        elif not self._writing:
+            self.show()
 
     def mark(self, target: Status.V) -> None:
-        if self._writing or not self._card or target == self._view:
+        if (
+            self._writing
+            or not self._card
+            or self._view is None
+            or target == self._view
+        ):
             return
         cid = self._card.id
         source = self._view
@@ -259,6 +312,7 @@ class ManualStudy(CardPreview):
             Status.KNOWN: tr.qt_misc_known(),
         }
         view = self._view
+        assert view is not None
         cid = str(self._card.id) if self._card else ""
         self.mw.bottomWeb.eval(f"""
 (() => {{
@@ -266,7 +320,6 @@ class ManualStudy(CardPreview):
     el("deck-name").textContent = {json.dumps(self._deck_name)};
     el("list-name").textContent = {json.dumps(names[view])};
     el("list-name").hidden = {json.dumps(view == Status.UNMARKED)};
-    el("view-deck").hidden = {json.dumps(view == Status.UNMARKED)};
     el("view-familiar").hidden = {json.dumps(view == Status.FAMILIAR)};
     el("view-known").hidden = {json.dumps(view == Status.KNOWN)};
     el("view-familiar").textContent = {json.dumps(f"{names[Status.FAMILIAR]} ({len(self._groups[Status.FAMILIAR])})")};
@@ -327,6 +380,8 @@ class ManualStudy(CardPreview):
             self.open_list(Status.FAMILIAR)
         elif cmd == "view-known":
             self.open_list(Status.KNOWN)
+        elif cmd == "back":
+            self._back()
         elif cmd == "previous":
             self.move(-1)
         elif cmd == "next":

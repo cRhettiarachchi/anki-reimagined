@@ -112,6 +112,28 @@ tr:hover:not(.top-level-drag-row) {
     text-align: right;
 }
 
+.study-groups {
+    max-width: 24rem;
+    margin: 2rem auto;
+
+    h1 {
+        font-size: 1.4rem;
+        overflow-wrap: anywhere;
+    }
+
+    section {
+        display: grid;
+        gap: 0.5rem;
+    }
+
+    button {
+        display: flex;
+        justify-content: space-between;
+        padding: 0.75rem 1rem;
+        font-variant-numeric: tabular-nums;
+    }
+}
+
 .optscol {
     width: 2em;
 }
