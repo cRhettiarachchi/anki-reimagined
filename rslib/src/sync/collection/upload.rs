@@ -1,8 +1,6 @@
 // Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
-use std::fs;
-
 use anki_io::atomic_rename;
 use anki_io::new_tempfile_in_parent_of;
 use anki_io::write_file;
@@ -39,7 +37,7 @@ impl Collection {
         let col_path = self.col_path.clone();
         let progress = self.new_progress_handler();
         self.close(Some(SchemaVersion::V18))?;
-        let col_data = fs::read(&col_path)?;
+        let col_data = super::manual_marks::file_for_upload(&col_path)?;
 
         let total_bytes = col_data.len();
         if server.endpoint.as_str().contains("ankiweb") {
@@ -83,6 +81,7 @@ pub fn handle_received_upload(
     if let Err(err) = CollectionBuilder::new(temp_file.path())
         .set_check_integrity(true)
         .build()
+        .and_then(|col| super::manual_marks::unpack_download(&col.storage.db))
     {
         tracing::info!(?err, "uploaded file was corrupt/failed to open");
         return Ok(UploadResponse::Err(CORRUPT_MESSAGE.into()));
@@ -182,7 +181,7 @@ mod test {
         note.set_field(0, "uploaded").unwrap();
         col.add_note(&mut note, DeckId(1)).unwrap();
         col.close(None).unwrap();
-        fs::read(path).unwrap()
+        std::fs::read(path).unwrap()
     }
 
     #[test]

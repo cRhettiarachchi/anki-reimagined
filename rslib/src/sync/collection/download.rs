@@ -3,7 +3,6 @@
 
 use anki_io::atomic_rename;
 use anki_io::new_tempfile_in_parent_of;
-use anki_io::read_file;
 use reqwest::Client;
 use tokio::io::BufWriter;
 
@@ -42,6 +41,7 @@ impl Collection {
         let col = CollectionBuilder::new(temp_file.path())
             .set_check_integrity(true)
             .build()?;
+        super::manual_marks::unpack_download(&col.storage.db)?;
         col.storage.db.execute_batch("update col set ls=mod")?;
         col.close(None)?;
         atomic_rename(temp_file, &col_path, true)?;
@@ -61,6 +61,6 @@ pub fn server_download(
         col.close(Some(schema_version)).or_internal_err("close")?;
         path
     };
-    let data = read_file(col_path).or_internal_err("read col")?;
+    let data = super::manual_marks::file_for_upload(&col_path).or_internal_err("read col")?;
     Ok(data)
 }

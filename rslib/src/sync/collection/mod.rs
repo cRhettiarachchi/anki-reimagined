@@ -6,6 +6,7 @@ pub mod chunks;
 pub mod download;
 pub mod finish;
 pub mod graves;
+mod manual_marks;
 pub mod meta;
 pub mod normal;
 pub mod progress;

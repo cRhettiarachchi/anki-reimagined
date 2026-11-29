@@ -16,6 +16,8 @@ Choose a deck, then Unmarked, Familiar, or Known. A parent deck includes its sub
 
 Use **Sync** on the deck list to update your cards, marks, and media. If you used an earlier build that downloaded only the collection, tap **Sync collection** once on each device. Keep the app open until it says **Cards and media synced**. The media sync checks its own history, downloads missing files from AnkiWeb, and resumes on a later sync if interrupted.
 
+If group counts differ after upgrading from the older group format, sync the updated desktop app first, then tap **Sync collection** on each mobile device. The first desktop sync republishes the existing per-card groups, including Unmarked. After that, changes from either device travel with the card during normal sync. No collection replacement is needed for this repair.
+
 The card view uses the desktop reviewer for HTML, note-type CSS, template scripts, ruby, image occlusion, and MathJax. Images and animated GIFs load from the device’s media folder. Recordings follow the deck’s autoplay setting. Tap a recording’s play button to repeat it or **Replay audio** for the side’s playlist. Typed-answer cards use Anki’s comparison engine. Offline review uses the collection and media already on the device. Templates that reference external websites still need an internet connection.
 
 ## Build from the repository

@@ -106,6 +106,13 @@ impl NormalSyncer<'_> {
                 p.remote_update += chunk.cards.len() + chunk.notes.len() + chunk.revlog.len()
             })?;
 
+            if let Some(groups) = &mut self.legacy_groups {
+                for entry in &chunk.cards {
+                    if super::manual_marks::unpack(entry.flags).is_some() {
+                        groups.remove(&entry.id);
+                    }
+                }
+            }
             let done = chunk.done;
             self.col.apply_chunk(chunk, state.pending_usn)?;
 
@@ -311,6 +318,7 @@ impl Collection {
 impl From<CardEntry> for Card {
     fn from(e: CardEntry) -> Self {
         let data = CardData::from_str(&e.data);
+        let mark = super::manual_marks::unpack(e.flags);
         Card {
             id: e.id,
             note_id: e.nid,
@@ -328,13 +336,13 @@ impl From<CardEntry> for Card {
             remaining_steps: e.left,
             original_due: e.odue,
             original_deck_id: e.odid,
-            flags: e.flags,
+            flags: if mark.is_some() { e.flags & 7 } else { e.flags },
             original_position: data.original_position,
             memory_state: data.memory_state(),
             desired_retention: data.fsrs_desired_retention,
             decay: data.decay,
             last_review_time: data.last_review_time,
-            manual_study_status: data.manual_study_status(),
+            manual_study_status: mark.unwrap_or_else(|| data.manual_study_status()),
             custom_data: data.custom_data,
         }
     }
@@ -359,7 +367,7 @@ impl From<Card> for CardEntry {
             left: e.remaining_steps,
             odue: e.original_due,
             odid: e.original_deck_id,
-            flags: e.flags,
+            flags: super::manual_marks::pack(e.flags, e.manual_study_status),
             data: card_data_string(&e),
         }
     }

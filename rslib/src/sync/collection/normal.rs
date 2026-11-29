@@ -4,6 +4,7 @@
 use reqwest::Client;
 use tracing::debug;
 
+use super::manual_marks::LegacyGroups;
 use crate::collection::Collection;
 use crate::error;
 use crate::error::AnkiError;
@@ -20,6 +21,7 @@ use crate::sync::login::SyncAuth;
 use crate::sync::request::MAXIMUM_SYNC_PAYLOAD_BYTES_UNCOMPRESSED;
 
 pub struct NormalSyncer<'a> {
+    pub(super) legacy_groups: Option<LegacyGroups>,
     pub(in crate::sync) col: &'a mut Collection,
     pub(in crate::sync) server: HttpSyncClient,
     pub(in crate::sync) progress: ThrottlingProgressHandler<NormalSyncProgress>,
@@ -60,6 +62,7 @@ pub struct ClientSyncState {
 impl NormalSyncer<'_> {
     pub fn new(col: &mut Collection, server: HttpSyncClient) -> NormalSyncer<'_> {
         NormalSyncer {
+            legacy_groups: None,
             progress: col.new_progress_handler(),
             col,
             server,
@@ -77,7 +80,13 @@ impl NormalSyncer<'_> {
                 SyncErrorKind::UploadTooLarge,
             ));
         }
-        let state = online_sync_status_check(local, &mut self.server).await?;
+        let mut state = online_sync_status_check(local, &mut self.server).await?;
+        if !matches!(state.required, SyncActionRequired::FullSyncRequired { .. }) {
+            self.legacy_groups = self.col.legacy_desktop_groups()?;
+            if self.legacy_groups.is_some() {
+                state.required = SyncActionRequired::NormalSyncRequired;
+            }
+        }
         debug!(?state, "fetched");
         match state.required {
             SyncActionRequired::NoChanges => Ok(state.into()),
@@ -128,6 +137,10 @@ impl NormalSyncer<'_> {
         self.process_unchunked_changes(&state).await?;
         debug!("begin stream from server");
         self.process_chunks_from_server(&state).await?;
+        if let Some(groups) = self.legacy_groups.take() {
+            self.col
+                .publish_legacy_groups(groups, state.usn_at_last_sync)?;
+        }
         debug!("begin stream to server");
         self.send_chunks_to_server(&state).await?;
 
