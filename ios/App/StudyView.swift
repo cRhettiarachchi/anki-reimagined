@@ -99,15 +99,22 @@ struct StudyView: View {
                 Text("\(library.index + 1) of \(library.cards.count)").monospacedDigit()
             }.font(.subheadline).foregroundStyle(.secondary)
             let side = library.answer ? face.back : face.front
-            Text(side.isEmpty ? "No text on this side." : side)
-                .font(.title2)
-                .foregroundStyle(ink)
-                .multilineTextAlignment(.center)
-                .textSelection(.enabled)
+            Group {
+                if let html = side.rubyHTML, !side.text.isEmpty {
+                    RubyCardView(html: html)
+                        .id(html)
+                } else {
+                    Text(side.text.isEmpty ? "No text on this side." : side.text)
+                        .font(.title2)
+                        .foregroundStyle(ink)
+                        .multilineTextAlignment(.center)
+                        .textSelection(.enabled)
+                        .accessibilityLabel("\(library.answer ? "Answer" : "Question"). \(side.text)")
+                }
+            }
                 .padding(24)
                 .frame(maxWidth: .infinity, minHeight: 210)
                 .background(paper, in: RoundedRectangle(cornerRadius: 18))
-                .accessibilityLabel("\(library.answer ? "Answer" : "Question"). \(side)")
             ViewThatFits(in: .horizontal) {
                 HStack { previous; Spacer(); flip; Spacer(); next }
                 VStack { flip; HStack { previous; Spacer(); next } }

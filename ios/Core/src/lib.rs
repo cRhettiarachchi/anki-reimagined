@@ -121,7 +121,8 @@ fn execute(backend: &Backend, request: Request) -> Result<Value> {
             json!({"name":cards.deck_name, "unmarked":cards.unmarked, "familiar":cards.familiar, "known":cards.known})
         }
         Request::Card { id } => {
-            let (front, back) = backend.with_col(|col| col.render_existing_card_text(id.into()))?;
+            let (front, back) =
+                backend.with_col(|col| col.render_existing_card_for_study(id.into()))?;
             json!({"front":front, "back":back})
         }
         Request::Mark { deck, id, from, to } => {

@@ -225,17 +225,77 @@ pub fn html_to_text_line(html: &str, preserve_media_filenames: bool) -> Cow<'_, 
         .trim()
 }
 
-/// Text-only card face, with paragraph boundaries and no input placeholders.
-pub(crate) fn html_to_review_text(html: &str) -> String {
-    let html = crate::card_rendering::strip_av_tags(html);
-    let spaced = HTML_LINEBREAK_TAGS.replace_all(&html, "\n");
-    let without_inputs = TYPE_TAG.replace_all(&spaced, "");
-    strip_html(&without_inputs)
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n")
+#[derive(serde::Serialize)]
+pub struct ReviewFace {
+    pub text: String,
+    pub ruby_html: Option<String>,
+}
+
+impl ReviewFace {
+    pub(crate) fn from_html(html: &str) -> Self {
+        static RUBY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<ruby(?:\s|>)").unwrap());
+        static READER: LazyLock<ammonia::Builder<'static>> = LazyLock::new(|| {
+            let mut reader = ammonia::Builder::new();
+            reader
+                .tags(
+                    [
+                        "ruby",
+                        "rb",
+                        "rp",
+                        "rt",
+                        "rtc",
+                        "br",
+                        "div",
+                        "p",
+                        "hr",
+                        "span",
+                        "b",
+                        "strong",
+                        "i",
+                        "em",
+                        "sub",
+                        "sup",
+                        "ul",
+                        "ol",
+                        "li",
+                        "section",
+                        "main",
+                        "article",
+                        "blockquote",
+                        "h1",
+                        "h2",
+                        "h3",
+                        "h4",
+                        "h5",
+                        "h6",
+                        "table",
+                        "tr",
+                        "td",
+                        "th",
+                        "thead",
+                        "tbody",
+                        "pre",
+                    ]
+                    .into(),
+                )
+                .tag_attributes(Default::default())
+                .generic_attributes(["lang", "dir", "hidden"].into());
+            reader
+        });
+        let html = crate::card_rendering::strip_av_tags(html);
+        let html = TYPE_TAG.replace_all(&html, "");
+        let spaced = HTML_LINEBREAK_TAGS.replace_all(&html, "\n");
+        let text = strip_html(&spaced)
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let ruby_html = RUBY
+            .is_match(&html)
+            .then(|| READER.clean(&html).to_string());
+        Self { text, ruby_html }
+    }
 }
 
 pub fn strip_html(html: &str) -> Cow<'_, str> {

@@ -13,6 +13,7 @@ use crate::template::render_card;
 use crate::template::ParsedTemplate;
 use crate::template::RenderCardRequest;
 use crate::template::RenderedNode;
+use crate::text::ReviewFace;
 
 #[derive(Debug)]
 pub struct RenderCardOutput {
@@ -69,11 +70,20 @@ impl Collection {
     /// Render the two faces for readers that display text and have no typing
     /// widget.
     pub fn render_existing_card_text(&mut self, cid: CardId) -> Result<(String, String)> {
+        let (front, back) = self.render_existing_card_for_study(cid)?;
+        Ok((front.text, back.text))
+    }
+
+    /// Prepare the two study faces, retaining ruby annotations where present.
+    pub fn render_existing_card_for_study(
+        &mut self,
+        cid: CardId,
+    ) -> Result<(ReviewFace, ReviewFace)> {
         let rendered = self.render_existing_card(cid, false, false)?;
-        let front = crate::text::html_to_review_text(&rendered.question());
+        let front = ReviewFace::from_html(&rendered.question());
         let answer = rendered.answer();
         if !crate::text::TYPE_TAG.is_match(&answer) {
-            return Ok((front, crate::text::html_to_review_text(&answer)));
+            return Ok((front, ReviewFace::from_html(&answer)));
         }
         let card = self.storage.get_card(cid)?.or_invalid("no such card")?;
         let note = self
@@ -98,7 +108,7 @@ impl Collection {
                 None => String::new(),
             }
         });
-        Ok((front, crate::text::html_to_review_text(&answer)))
+        Ok((front, ReviewFace::from_html(&answer)))
     }
 
     /// Render a card that may not yet have been added.
@@ -285,6 +295,27 @@ mod test {
         let (question, answer) = col.render_existing_card_text(cid)?;
         assert_eq!(question, "Leaf stalk?");
         assert_eq!(answer, "Leaf stalk?\nPetiole & stem");
+        Ok(())
+    }
+
+    #[test]
+    fn study_faces_keep_readings_with_their_kanji() -> Result<()> {
+        let mut col = Collection::new();
+        let mut nt = (*col.get_notetype_by_name("Basic")?.unwrap()).clone();
+        nt.templates[0].config.q_format = "{{Front}}".into();
+        nt.templates[0].config.a_format = "{{FrontSide}}<br>{{furigana:Back}}".into();
+        col.update_notetype(&mut nt, false)?;
+        let question = "<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>";
+        crate::tests::NoteAdder::new(&nt)
+            .fields(&[&format!("{question}[sound:word.mp3]"), "猫[ねこ]"])
+            .add(&mut col);
+        let cid = col.get_first_card().id;
+        let (front, back) = col.render_existing_card_for_study(cid)?;
+        assert_eq!(front.ruby_html.as_deref(), Some(question));
+        assert_eq!(
+            back.ruby_html.unwrap(),
+            format!("{question}<br><ruby><rb>猫</rb><rt>ねこ</rt></ruby>")
+        );
         Ok(())
     }
 

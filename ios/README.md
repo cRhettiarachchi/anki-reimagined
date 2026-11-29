@@ -1,6 +1,6 @@
 # Anki Reimagined for iPhone and iPad
 
-This text-only reader uses the same Rust collection, card template renderer, mark storage, undo system, and collection sync as the desktop app. It requires iOS or iPadOS 17 or later.
+This reader uses the same Rust collection, card template renderer, mark storage, undo system, and collection sync as the desktop app. It requires iOS or iPadOS 17 or later.
 
 ## Run on your device
 
@@ -14,7 +14,7 @@ Open `ios/AnkiReimagined.xcodeproj` in Xcode on your Mac. The downloadable proje
 
 Choose a deck, then Unmarked, Familiar, or Known. A parent deck includes its subdecks. Reveal the answer, move between cards, or move a card into another group. **Undo mark** returns to the card you moved. Manual study leaves the review schedule intact.
 
-Use **Sync** on the deck list after studying and sync the other device to pick up the changes. Cards are available offline after the first download. The mobile app syncs collection data and displays text. It skips audio and image downloads.
+Use **Sync** on the deck list after studying and sync the other device to pick up the changes. Cards are available offline after the first download. The reader displays card text and ruby annotations, including readings from Anki’s `furigana` filter, on either side. It skips audio and image downloads.
 
 ## Build from the repository
 

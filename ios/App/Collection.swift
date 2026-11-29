@@ -40,7 +40,13 @@ struct Groups: Decodable {
     }
 }
 
-struct Face: Decodable { let front, back: String }
+struct CardSide: Decodable {
+    let text: String
+    let rubyHTML: String?
+    enum CodingKeys: String, CodingKey { case text, rubyHTML = "ruby_html" }
+}
+
+struct Face: Decodable { let front, back: CardSide }
 
 struct Account: Codable {
     let name, key: String
