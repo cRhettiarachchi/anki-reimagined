@@ -5,6 +5,8 @@ import Observation
 final class Library {
     private let worker = CollectionWorker()
     private var started = false
+    private var mediaUSN = 0
+    private(set) var mediaDirectory: URL?
     private struct Move { let deck: Int64; let group: StudyGroup; let card: Int64 }
     private var moves: [Move] = []
     private(set) var account: Account?
@@ -68,6 +70,7 @@ final class Library {
         run {
             try AccountStore.remove()
             try await self.worker.close()
+            self.mediaDirectory = nil
             self.account = nil
             self.needsLogin = false
             self.moves.removeAll()
@@ -90,29 +93,48 @@ final class Library {
         }
         // Collection sync can clear the backend undo queue.
         moves.removeAll()
+        mediaUSN = reply.mediaUSN
+        toDecks()
+        try await reloadDecks()
         switch reply.required {
         case .none, .normal:
-            syncMessage = reply.message.isEmpty ? "Collection synced." : reply.message
+            try await finishMediaSync(message: reply.message)
         default:
             direction = reply.required
         }
-        toDecks()
-        try await reloadDecks()
     }
 
     func fullSync(upload: Bool) {
         guard let account else { return }
         direction = nil
         run {
-            try await self.worker.fullSync(account, upload: upload)
-            self.syncMessage = "Collection synced."
+            try await self.worker.fullSync(account, upload: upload, mediaUSN: self.mediaUSN)
             self.moves.removeAll()
             self.toDecks()
             try await self.reloadDecks()
+            try await self.finishMediaSync(message: "")
         }
     }
 
-    private func reloadDecks() async throws { decks = try await worker.decks().flatMap { $0.rows() } }
+    private func finishMediaSync(message: String) async throws {
+        syncMessage = "Syncing media…"
+        while true {
+            let status = try await worker.mediaStatus()
+            guard status.active else { break }
+            if let progress = status.progress, !progress.isEmpty { syncMessage = progress }
+            try await Task.sleep(for: .milliseconds(350))
+        }
+        syncMessage = [message, "Cards and media synced."].filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    func comparison(_ field: TypedField, typed: String) async throws -> String {
+        try await worker.comparison(field, typed: typed)
+    }
+
+    private func reloadDecks() async throws {
+        mediaDirectory = await worker.mediaDirectory
+        decks = try await worker.decks().flatMap { $0.rows() }
+    }
     func toDecks() { deck = nil; groups = nil; group = nil; face = nil; answer = false }
     func open(_ id: Int64) {
         run {

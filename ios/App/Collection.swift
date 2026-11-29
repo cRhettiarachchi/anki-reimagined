@@ -40,13 +40,37 @@ struct Groups: Decodable {
     }
 }
 
-struct CardSide: Decodable {
-    let text: String
-    let rubyHTML: String?
-    enum CodingKeys: String, CodingKey { case text, rubyHTML = "ruby_html" }
+struct CardClip: Codable {
+    let filename, text, lang: String?
+    let voices: [String]?
+    let speed: Double?
 }
 
-struct Face: Decodable { let front, back: CardSide }
+struct CardSide: Codable {
+    let html: String
+    let clips: [CardClip]
+}
+
+struct TypedField: Codable {
+    let expected, font: String
+    let size: Int
+    let combining, ignoreCase: Bool
+}
+
+struct Face: Codable {
+    let id: Int64
+    let ordinal, flag: Int
+    let marked: Bool
+    let front, back: CardSide
+    let css: String
+    let autoplay, replayQuestion, hidePlayButtons: Bool
+    let typing: TypedField?
+}
+
+struct MediaSyncStatus: Decodable {
+    let active: Bool
+    let progress: String?
+}
 
 struct Account: Codable {
     let name, key: String
@@ -64,6 +88,7 @@ struct SyncReply: Decodable {
     let required: Change
     let endpoint: String?
     let message: String
+    let mediaUSN: Int
 }
 
 struct StudyError: LocalizedError {
@@ -121,6 +146,14 @@ actor CollectionWorker {
         }
     }
 
+    var mediaDirectory: URL? { openFolder?.appendingPathComponent("collection.media", isDirectory: true) }
+
+    func comparison(_ field: TypedField, typed: String) throws -> String {
+        try call("compare", ["expected": field.expected, "typed": typed,
+                             "combining": field.combining, "ignore_case": field.ignoreCase])
+    }
+
+    func mediaStatus() throws -> MediaSyncStatus { try call("media_status") }
     func decks() throws -> [Deck] { try call("decks") }
     func groups(_ deck: Int64) throws -> Groups { try call("groups", ["deck": deck]) }
     func card(_ id: Int64) throws -> Face { try call("card", ["id": id]) }
@@ -137,10 +170,10 @@ actor CollectionWorker {
 
     func sync(_ account: Account) throws -> SyncReply { try call("sync", ["auth": account.authorization]) }
 
-    func fullSync(_ account: Account, upload: Bool) throws {
+    func fullSync(_ account: Account, upload: Bool, mediaUSN: Int) throws {
         guard let openFolder else { throw StudyError(message: "Open the collection before syncing.") }
         let _: Bool = try call("full_sync", [
-            "auth": account.authorization, "upload": upload,
+            "auth": account.authorization, "upload": upload, "media_usn": mediaUSN,
             "backup_folder": openFolder.appendingPathComponent("Backups").path,
         ])
     }

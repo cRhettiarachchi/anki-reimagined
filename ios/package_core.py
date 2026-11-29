@@ -19,3 +19,13 @@ with TemporaryDirectory(dir=root) as stage:
     if destination.exists():
         shutil.rmtree(destination)
     product.rename(destination)
+
+# Bundle the exact reviewer, MathJax installation and styles used on desktop.
+web = Path("out/qt/_aqt/data/web")
+reviewer = root / "Reviewer"
+shutil.copytree("ios/Reviewer", reviewer, dirs_exist_ok=True, ignore=shutil.ignore_patterns("._*"))
+for asset in ("js/reviewer.js", "css/webview.css", "css/reviewer.css", "js/mathjax.js"):
+    target = reviewer / asset
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(web / asset, target)
+shutil.copytree(web / "js/vendor/mathjax", reviewer / "js/vendor/mathjax", dirs_exist_ok=True)

@@ -1,0 +1,27 @@
+<!doctype html>
+<html class="mobile ios" dir="ltr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <base href="/">
+    <link rel="stylesheet" href="/_anki/css/webview.css">
+    <link rel="stylesheet" href="/_anki/css/reviewer.css">
+    <style>
+        :root { color-scheme: light; }
+        body { font: 22px/1.45 -apple-system, sans-serif; background: #fef9ef; color: #111515; text-align: center; }
+        video { max-width: 100%; max-height: 80vh; }
+        #media-error { font: 15px -apple-system, sans-serif; }
+    </style>
+    <style id="notetype-css"></style>
+</head>
+<body class="card">
+    <div id="_mark" hidden aria-label="Marked">★</div>
+    <div id="_flag" hidden aria-label="Flag">⚑</div>
+    <main id="qa" dir="auto"></main>
+    <div id="mobile-video"></div>
+    <button id="replay" hidden type="button">Replay audio</button>
+    <p id="media-error" role="status"></p>
+    <script src="/_anki/js/reviewer.js"></script>
+    <script src="/_anki/mobile.js"></script>
+</body>
+</html>

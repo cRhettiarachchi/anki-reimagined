@@ -4,7 +4,7 @@ This reader uses the same Rust collection, card template renderer, mark storage,
 
 ## Run on your device
 
-Open `ios/AnkiReimagined.xcodeproj` in Xcode on your Mac. The downloadable project includes the compiled AnkiMobile framework.
+Open `ios/AnkiReimagined.xcodeproj` in Xcode on your Mac. The downloadable project includes the compiled AnkiMobile framework and the bundled desktop reviewer assets.
 
 1. In the AnkiReimagined target, open **Signing & Capabilities** and select your Apple development team.
 2. Connect your iPhone or iPad, select it as the run destination, and press **Run**. Follow Xcode’s device pairing or Developer Mode prompt if one appears.
@@ -14,7 +14,9 @@ Open `ios/AnkiReimagined.xcodeproj` in Xcode on your Mac. The downloadable proje
 
 Choose a deck, then Unmarked, Familiar, or Known. A parent deck includes its subdecks. Reveal the answer, move between cards, or move a card into another group. **Undo mark** returns to the card you moved. Manual study leaves the review schedule intact.
 
-Use **Sync** on the deck list after studying and sync the other device to pick up the changes. Cards are available offline after the first download. The reader displays card text and ruby annotations, including readings from Anki’s `furigana` filter, on either side. It skips audio and image downloads.
+Use **Sync** on the deck list to update your cards, marks, and media. If you used an earlier build that downloaded only the collection, tap **Sync collection** once on each device. Keep the app open until it says **Cards and media synced**. The media sync checks its own history, downloads missing files from AnkiWeb, and resumes on a later sync if interrupted.
+
+The card view uses the desktop reviewer for HTML, note-type CSS, template scripts, ruby, image occlusion, and MathJax. Images and animated GIFs load from the device’s media folder. Recordings follow the deck’s autoplay setting. Tap a recording’s play button to repeat it or **Replay audio** for the side’s playlist. Typed-answer cards use Anki’s comparison engine. Offline review uses the collection and media already on the device. Templates that reference external websites still need an internet connection.
 
 ## Build from the repository
 

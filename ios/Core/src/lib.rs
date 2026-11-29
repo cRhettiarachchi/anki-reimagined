@@ -1,6 +1,8 @@
 // Copyright: Anki Software, LLC and contributors
 // License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html
 
+mod review;
+
 use std::ffi::c_char;
 use std::ffi::CStr;
 use std::ffi::CString;
@@ -14,6 +16,7 @@ use anki::error::SyncErrorKind;
 use anki::prelude::I18n;
 use anki::services::BackendCollectionService;
 use anki::services::BackendSyncService;
+use anki::services::CardRenderingService;
 use anki::services::CardsService;
 use anki::services::CollectionService;
 use anki::services::DecksService;
@@ -53,6 +56,13 @@ enum Request {
         to: i32,
     },
     Undo,
+    MediaStatus,
+    Compare {
+        expected: String,
+        typed: String,
+        combining: bool,
+        ignore_case: bool,
+    },
     Login {
         username: String,
         password: String,
@@ -65,6 +75,7 @@ enum Request {
         auth: Credentials,
         upload: bool,
         backup_folder: String,
+        media_usn: i32,
     },
 }
 
@@ -120,10 +131,29 @@ fn execute(backend: &Backend, request: Request) -> Result<Value> {
             ensure!(!cards.deck_name.is_empty(), "This deck no longer exists.");
             json!({"name":cards.deck_name, "unmarked":cards.unmarked, "familiar":cards.familiar, "known":cards.known})
         }
-        Request::Card { id } => {
-            let (front, back) =
-                backend.with_col(|col| col.render_existing_card_for_study(id.into()))?;
-            json!({"front":front, "back":back})
+        Request::Card { id } => backend.with_col(|col| review::card(col, id))?,
+        Request::Compare {
+            expected,
+            typed,
+            combining,
+            ignore_case,
+        } => {
+            json!(
+                backend
+                    .with_col(|col| col.compare_answer(
+                        anki_proto::card_rendering::CompareAnswerRequest {
+                            expected,
+                            provided: typed,
+                            combining,
+                            ignore_case
+                        }
+                    ))?
+                    .val
+            )
+        }
+        Request::MediaStatus => {
+            let status = backend.media_sync_status()?;
+            json!({"active":status.active, "progress":status.progress.map(|p| [p.checked, p.added, p.removed].join(" · "))})
         }
         Request::Mark { deck, id, from, to } => {
             let changed = backend.with_col(|col| {
@@ -158,14 +188,15 @@ fn execute(backend: &Backend, request: Request) -> Result<Value> {
         Request::Sync { auth } => {
             let response = backend.sync_collection(SyncCollectionRequest {
                 auth: Some(auth.into()),
-                sync_media: false,
+                sync_media: true,
             })?;
-            json!({"required":response.required, "endpoint":response.new_endpoint, "message":response.server_message})
+            json!({"required":response.required, "endpoint":response.new_endpoint, "message":response.server_message,"mediaUSN":response.server_media_usn})
         }
         Request::FullSync {
             auth,
             upload,
             backup_folder,
+            media_usn,
         } => {
             if !upload {
                 std::fs::create_dir_all(&backup_folder)?;
@@ -178,7 +209,7 @@ fn execute(backend: &Backend, request: Request) -> Result<Value> {
             backend.full_upload_or_download(FullUploadOrDownloadRequest {
                 auth: Some(auth.into()),
                 upload,
-                server_usn: None,
+                server_usn: Some(media_usn),
             })?;
             json!(true)
         }

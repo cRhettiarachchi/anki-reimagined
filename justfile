@@ -204,7 +204,7 @@ export UV_PROJECT_ENVIRONMENT := if os() == "windows" { "out\\pyenv" } else { "o
 # Build the shared collection and sync engine for Apple Silicon simulators and devices.
 [macos]
 ios-core:
-    {{ ninja }} protoc_binary
+    {{ ninja }} protoc_binary qt:aqt:data:web:js qt:aqt:data:web:css qt:aqt:data:web:js:vendor:mathjax
     rustup target add aarch64-apple-ios aarch64-apple-ios-sim
     IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --target-dir out/ios/rust --target aarch64-apple-ios --target aarch64-apple-ios-sim -p anki_mobile
     python3 ios/package_core.py
@@ -226,5 +226,5 @@ ios-package: ios-core
 # Sign and install on a paired iPhone or iPad using the selected Apple development team.
 [macos]
 ios-install device team: ios-core
-    xcodebuild -project ios/AnkiReimagined.xcodeproj -scheme AnkiReimagined -configuration Release -destination {{quote("id=" + device)}} -derivedDataPath out/ios/Xcode -allowProvisioningUpdates -allowProvisioningDeviceRegistration {{quote("DEVELOPMENT_TEAM=" + team)}} build
-    xcrun devicectl device install app --device {{quote(device)}} out/ios/Xcode/Build/Products/Release-iphoneos/AnkiReimagined.app
+    xcodebuild -project ios/AnkiReimagined.xcodeproj -scheme AnkiReimagined -configuration Release -destination {{quote("id=" + device)}} -derivedDataPath {{quote("out/ios/device-" + device)}} -allowProvisioningUpdates -allowProvisioningDeviceRegistration {{quote("DEVELOPMENT_TEAM=" + team)}} build
+    xcrun devicectl device install app --device {{quote(device)}} {{quote("out/ios/device-" + device + "/Build/Products/Release-iphoneos/AnkiReimagined.app")}}

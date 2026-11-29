@@ -98,23 +98,13 @@ struct StudyView: View {
                 Spacer()
                 Text("\(library.index + 1) of \(library.cards.count)").monospacedDigit()
             }.font(.subheadline).foregroundStyle(.secondary)
-            let side = library.answer ? face.back : face.front
-            Group {
-                if let html = side.rubyHTML, !side.text.isEmpty {
-                    RubyCardView(html: html)
-                        .id(html)
-                } else {
-                    Text(side.text.isEmpty ? "No text on this side." : side.text)
-                        .font(.title2)
-                        .foregroundStyle(ink)
-                        .multilineTextAlignment(.center)
-                        .textSelection(.enabled)
-                        .accessibilityLabel("\(library.answer ? "Answer" : "Question"). \(side.text)")
-                }
+            if let directory = library.mediaDirectory {
+                CardView(face: face, directory: directory, library: library, answer: library.answer)
+                    .id(face.id)
+                    .containerRelativeFrame(.vertical) { height, _ in max(260, height * 0.57) }
+                    .background(paper)
+                    .clipShape(RoundedRectangle(cornerRadius: 18))
             }
-                .padding(24)
-                .frame(maxWidth: .infinity, minHeight: 210)
-                .background(paper, in: RoundedRectangle(cornerRadius: 18))
             ViewThatFits(in: .horizontal) {
                 HStack { previous; Spacer(); flip; Spacer(); next }
                 VStack { flip; HStack { previous; Spacer(); next } }
@@ -190,7 +180,7 @@ private struct SyncView: View {
                         Button("Sync collection") { library.sync() }
                         Button("Sign out") { library.signOut() }
                     } footer: {
-                        Text("Sync sends card marks and downloads collection changes. You can study offline between syncs.")
+                        Text("Sync updates your cards, marks, and media for offline study.")
                     }
                 }
                 if library.busy { ProgressView("Working…") }

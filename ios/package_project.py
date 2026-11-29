@@ -12,6 +12,7 @@ inputs = [
     Path("ios/README.md"),
     Path("LICENSE"),
     Path("out/ios/AnkiMobile.xcframework"),
+    Path("out/ios/Reviewer"),
 ]
 staging = output.with_suffix(".partial")
 with ZipFile(staging, "w", compression=ZIP_DEFLATED, compresslevel=5) as archive:
