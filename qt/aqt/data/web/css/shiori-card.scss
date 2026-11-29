@@ -1,0 +1,29 @@
+/* Copyright: Anki Software, LLC and contributors
+ * License: GNU AGPL, version 3 or later; http://www.gnu.org/licenses/agpl.html */
+
+// The reviewer still renders the note type's own .card styles, scripts and media.
+html {
+    background: #111515;
+    padding: 4px clamp(16px, 9.64vw, 108px) 14px;
+}
+body {
+    box-sizing: border-box;
+    max-width: 1120px;
+    margin: 0 auto;
+    min-height: min(307px, calc(100vh - 18px));
+    border: 1px solid #dad4c8;
+    border-radius: 16px;
+    padding: clamp(16px, 3vw, 36px);
+    display: grid;
+    align-content: center;
+}
+// Only the unmodified Basic stylesheet gets the paper treatment.
+body.shiori-paper {
+    font: 500 28px/1.45 Inter, -apple-system, sans-serif;
+    color: #302c27;
+    background-color: #fffdf8;
+}
+.shiori-paper.nightMode :is(img.latex, img.drawing) { filter: none; }
+#qa {
+    min-width: 0;
+}

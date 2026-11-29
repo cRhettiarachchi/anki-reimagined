@@ -200,3 +200,31 @@ playwright_env := if os() == "windows" { "set PLAYWRIGHT_BROWSERS_PATH=out\\play
 yarn := if os() == "windows" { "out\\extracted\\node\\yarn.cmd" } else { "out/extracted/node/bin/yarn" }
 uv := env("UV_BINARY", if os() == "windows" { "out\\extracted\\uv\\uv" } else { "out/extracted/uv/uv" })
 export UV_PROJECT_ENVIRONMENT := if os() == "windows" { "out\\pyenv" } else { "out/pyenv" }
+
+# Build the shared collection and sync engine for Apple Silicon simulators and devices.
+[macos]
+ios-core:
+    {{ ninja }} protoc_binary
+    rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+    IPHONEOS_DEPLOYMENT_TARGET=17.0 cargo build --release --target-dir out/ios/rust --target aarch64-apple-ios --target aarch64-apple-ios-sim -p anki_mobile
+    python3 ios/package_core.py
+
+# Build the universal iPhone/iPad app. Use iphoneos for a device build.
+[macos]
+ios-build sdk="iphonesimulator": ios-core
+    just _ios-xcode {{sdk}}
+
+[macos]
+_ios-xcode sdk:
+    xcodebuild -project ios/AnkiReimagined.xcodeproj -scheme AnkiReimagined -configuration Release -sdk {{sdk}} -derivedDataPath out/ios/Xcode {{ if sdk == "iphoneos" { "CODE_SIGNING_ALLOWED=NO" } else { "CODE_SIGN_IDENTITY=-" } }} build
+
+# Create a portable Xcode project with the prebuilt native engine.
+[macos]
+ios-package: ios-core
+    python3 ios/package_project.py
+
+# Sign and install on a paired iPhone or iPad using the selected Apple development team.
+[macos]
+ios-install device team: ios-core
+    xcodebuild -project ios/AnkiReimagined.xcodeproj -scheme AnkiReimagined -configuration Release -destination {{quote("id=" + device)}} -derivedDataPath out/ios/Xcode -allowProvisioningUpdates -allowProvisioningDeviceRegistration {{quote("DEVELOPMENT_TEAM=" + team)}} build
+    xcrun devicectl device install app --device {{quote(device)}} out/ios/Xcode/Build/Products/Release-iphoneos/AnkiReimagined.app

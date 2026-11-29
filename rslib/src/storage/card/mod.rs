@@ -143,13 +143,16 @@ impl super::SqliteStorage {
         Ok(())
     }
 
-    pub(crate) fn unmarked_counts_by_deck(&self) -> Result<HashMap<DeckId, u32>> {
+    /// Direct card counts (unmarked, total), before including descendants.
+    pub(crate) fn manual_counts_by_deck(&self) -> Result<HashMap<DeckId, (u32, u32)>> {
         let mut counts = HashMap::new();
         let mut statement = self.db.prepare_cached("select did, data from cards")?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
+            let (unmarked, total) = counts.entry(row.get(0)?).or_default();
+            *total += 1;
             if row.get::<_, CardData>(1)?.manual_study_status() == ManualStudyStatus::Unmarked {
-                *counts.entry(row.get(0)?).or_default() += 1;
+                *unmarked += 1;
             }
         }
         Ok(counts)

@@ -1,0 +1,15 @@
+[package]
+name = "anki_mobile"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+anki = { workspace = true, features = ["native-tls"] }
+anki_proto.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true

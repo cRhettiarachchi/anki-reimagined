@@ -11,38 +11,63 @@ body {
     padding: 9px;
 }
 
-.manual-study,
-.manual-controls,
-.manual-status {
+body:has(.manual-study) #header {
+    padding: 0;
+    border-spacing: 0;
+    background: var(--sh-ground);
+}
+body:has(.manual-study) #header td { padding: 0; }
+.manual-study {
+    text-align: start;
+    width: 100%;
+    padding-block: 8px 22px;
+
+    [hidden] { display: none !important; }
+    button::after {
+        margin-inline-start: 6px;
+        font: 10px/1 var(--sh-sans);
+        opacity: 0.82;
+    }
+    #previous::after { content: "←"; }
+    #next::after { content: "→"; }
+    #flip::after { content: "Space"; }
+    #mark-familiar::after { content: "F"; }
+    #mark-known::after { content: "K"; }
+    #unmark::after { content: "U"; }
+    #edit::after { content: "E"; }
+}
+.manual-nav {
+    display: grid;
+    align-items: center;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 8px;
+    margin: 0 auto 28px;
+    width: min(85%, 1120px);
+    #previous { justify-self: start; }
+    #next { justify-self: end; }
+}
+.manual-actions {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
     flex-wrap: wrap;
+    gap: 10px;
+    padding: 18px 20px;
+    background: var(--sh-panel);
+    border: 1px solid var(--sh-line);
+    border-radius: 14px;
+
+    .eyebrow { margin-inline-end: 4%; }
+    #edit { margin-inline-start: auto; }
 }
-
-.manual-study {
-    flex-direction: column;
+.manual-switch {
+    display: flex;
+    gap: 8px;
+    margin-top: 24px;
 }
-
-.manual-status {
-    font-size: 0.875rem;
-
-    strong {
-        overflow-wrap: anywhere;
-    }
-}
-
-.manual-status button {
-    border: 0;
-    box-shadow: none;
-    background: transparent;
-    color: var(--fg-link);
-    font: inherit;
-    text-decoration: underline;
-    cursor: pointer;
-}
-
-.manual-study [hidden] {
-    display: none;
+@media (max-width: 650px) {
+    .manual-nav { width: 100%; margin-bottom: 10px; }
+    .manual-actions { padding: 8px; gap: 5px; }
+    .manual-actions .eyebrow { display: none; }
+    .manual-switch { margin-top: 10px; }
+    .manual-study { padding-block: 6px; }
 }

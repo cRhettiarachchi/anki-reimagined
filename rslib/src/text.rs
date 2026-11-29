@@ -162,7 +162,8 @@ static AV_TAGS: LazyLock<Regex> = LazyLock::new(|| {
 static PERSISTENT_HTML_SPACERS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<br\s*/?>|<div>|\n").unwrap());
 
-static TYPE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[\[type:[^]]+\]\]").unwrap());
+pub(crate) static TYPE_TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[\[type:([^]]+)\]\]").unwrap());
 pub(crate) static SOUND_TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[sound:([^]]+)\]").unwrap());
 
@@ -222,6 +223,19 @@ pub fn html_to_text_line(html: &str, preserve_media_filenames: bool) -> Cow<'_, 
         .map_cow(|s| SOUND_TAG.replace_all(s, sound_rep))
         .map_cow(html_stripper)
         .trim()
+}
+
+/// Text-only card face, with paragraph boundaries and no input placeholders.
+pub(crate) fn html_to_review_text(html: &str) -> String {
+    let html = crate::card_rendering::strip_av_tags(html);
+    let spaced = HTML_LINEBREAK_TAGS.replace_all(&html, "\n");
+    let without_inputs = TYPE_TAG.replace_all(&spaced, "");
+    strip_html(&without_inputs)
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub fn strip_html(html: &str) -> Cow<'_, str> {

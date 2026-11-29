@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import enum
+import json
 import re
 from collections.abc import Callable
 from typing import Any, cast
@@ -48,6 +49,15 @@ class ToolbarWebView(AnkiWebView):
         self.hide_timer = QTimer()
         self.hide_timer.setSingleShot(True)
         self.reset_timer()
+
+    def resizeEvent(self, event: QResizeEvent | None) -> None:
+        super().resizeEvent(event)
+        if (
+            event
+            and event.size().width() != event.oldSize().width()
+            and self.mw.state in ("deckBrowser", "manualStudy")
+        ):
+            self.adjustHeightToFit()
 
     def reset_timer(self) -> None:
         self.hide_timer.stop()
@@ -189,6 +199,8 @@ class TopWebView(ToolbarWebView):
     def resizeEvent(self, event: QResizeEvent | None) -> None:
         super().resizeEvent(event)
 
+        if self.mw.state != "review":
+            return
         self.mw.web.evalWithCallback(
             """window.innerHeight; """,
             self.set_body_height,
@@ -281,6 +293,7 @@ class Toolbar:
         self.web = web
         self.link_handlers: dict[str, Callable] = {
             "study": self._studyLinkHandler,
+            "study-groups": self._studyGroupsLinkHandler,
         }
         self.web.requiresCol = False
 
@@ -297,10 +310,11 @@ class Toolbar:
             toolbar_content=self._centerLinks(),
             left_tray_content=self._left_tray_content(),
             right_tray_content=self._right_tray_content(),
+            groups_label=tr.qt_misc_study_groups(),
         )
         self.web.stdHtml(
             body,
-            css=["css/toolbar.css"],
+            css=["css/toolbar.css", "css/shiori.css"],
             js=["js/vendor/jquery.min.js", "js/toolbar.js"],
             context=web_context,
         )
@@ -345,7 +359,7 @@ class Toolbar:
         id_attr = f'id="{id}"' if id else ""
 
         return (
-            f"""<a class=hitem tabindex="-1" aria-label="{label}" """
+            f"""<a class=hitem aria-label="{label}" """
             f"""{title_attr} {id_attr} href=# onclick="return pycmd('{cmd}')">"""
             f"""{label}</a>"""
         )
@@ -360,18 +374,18 @@ class Toolbar:
                 id="decks",
             ),
             self.create_link(
-                "add",
-                tr.actions_add(),
-                self._addLinkHandler,
-                tip=tr.actions_shortcut_key(val="A"),
-                id="add",
-            ),
-            self.create_link(
                 "browse",
                 tr.qt_misc_browse(),
                 self._browseLinkHandler,
                 tip=tr.actions_shortcut_key(val="B"),
                 id="browse",
+            ),
+            self.create_link(
+                "add",
+                f"+ {tr.actions_add()}",
+                self._addLinkHandler,
+                tip=tr.actions_shortcut_key(val="A"),
+                id="add",
             ),
             self.create_link(
                 "stats",
@@ -383,6 +397,11 @@ class Toolbar:
         ]
 
         links.append(self._create_sync_link())
+        links.append(
+            self.create_link(
+                "settings", tr.qt_misc_settings(), self.mw.onPrefs, id="settings"
+            )
+        )
 
         gui_hooks.top_toolbar_did_init_links(links, self)
 
@@ -414,7 +433,7 @@ class Toolbar:
         self.link_handlers[label] = self._syncLinkHandler
 
         return f"""
-<a class=hitem tabindex="-1" aria-label="{name}" title="{title}" id="{label}" href=# onclick="return pycmd('{label}')"
+<a class=hitem aria-label="{name}" title="{title}" id="{label}" href=# onclick="return pycmd('{label}')"
 >{name}<img id=sync-spinner src='/_anki/imgs/refresh.svg'>
 </a>"""
 
@@ -444,6 +463,25 @@ class Toolbar:
     def _studyLinkHandler(self) -> None:
         self.mw.onStudyKey()
 
+    def _studyGroupsLinkHandler(self) -> None:
+        if self.mw.state == "manualStudy":
+            self.mw.manual_study._back()
+
+    def set_study_header(
+        self, deck: str = "", group: str = "", position: str = ""
+    ) -> None:
+        self.web.eval(f"""
+(() => {{
+    const header = document.getElementById("study-heading");
+    if (!header) return;
+    header.hidden = {json.dumps(not deck)};
+    document.getElementById("study-deck").textContent = {json.dumps(deck)};
+    document.getElementById("study-group").textContent = {json.dumps(group)};
+    document.getElementById("position").textContent = {json.dumps(position)};
+}})()
+""")
+        self.web.adjustHeightToFit()
+
     def _addLinkHandler(self) -> None:
         self.mw.onAddCard()
 
@@ -460,11 +498,19 @@ class Toolbar:
     ######################################################################
 
     _body = """
-<div class="header">
+<div class="header" id="app-header">
+  <a class="app-brand" href="#" onclick="return pycmd('decks')">
+    <img src="/_anki/imgs/shiori-card-seal.svg" alt=""><span>Anki Reimagined</span>
+  </a>
   <div class="left-tray">{left_tray_content}</div>
   <div class="toolbar">{toolbar_content}</div>
   <div class="right-tray">{right_tray_content}</div>
 </div>
+<section id="study-heading" hidden>
+  <button class="shiori-button" id="back" onclick="pycmd('study-groups')">‹ &nbsp;{groups_label}</button>
+  <div class="study-heading-line"><h1 id="study-deck"></h1>
+    <span id="study-group"></span><span id="position" aria-live="polite"></span></div>
+</section>
 """
 
 
@@ -473,6 +519,13 @@ class Toolbar:
 
 
 class BottomBar(Toolbar):
+    def clear(self) -> None:
+        self.web.set_bridge_command(self.web.defaultOnBridgeCmd, self)
+        self.web.stdHtml(
+            '<div class="shiori-blank"></div>', css=["css/shiori.css"], context=self
+        )
+        self.web.adjustHeightToFit()
+
     _centerBody = """
 <center id=outer><table width=100%% id=header><tr><td align=center>
 %s</td></tr></table></center>
@@ -490,7 +543,7 @@ class BottomBar(Toolbar):
         self.web.set_bridge_command(link_handler, web_context)
         self.web.stdHtml(
             self._centerBody % buf,
-            css=["css/toolbar.css", "css/toolbar-bottom.css"],
+            css=["css/toolbar.css", "css/shiori.css", "css/toolbar-bottom.css"],
             context=web_context,
         )
         self.web.adjustHeightToFit()

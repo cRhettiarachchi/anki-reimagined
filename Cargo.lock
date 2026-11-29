@@ -178,6 +178,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "anki_mobile"
+version = "0.0.0"
+dependencies = [
+ "anki",
+ "anki_proto",
+ "anyhow",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "anki_process"
 version = "0.0.0"
 dependencies = [

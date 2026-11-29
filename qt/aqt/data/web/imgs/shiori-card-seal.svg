@@ -1,0 +1,13 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="38" height="38" viewBox="0 0 38 38" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Reimagined / Card seal" clip-path="url(#clip0_0_188)">
+<path id="Vector" d="M30 0H8C3.58172 0 0 3.58172 0 8V30C0 34.4183 3.58172 38 8 38H30C34.4183 38 38 34.4183 38 30V8C38 3.58172 34.4183 0 30 0Z" fill="#F7A27F"/>
+<g id="Group">
+<path id="Vector_2" d="M7 19L20 24L31 19M7 24L20 29L31 24M7 14L18 9L31 14L20 19L7 14Z" stroke-width="2" stroke-linejoin="round" stroke="#111515"/>
+</g>
+</g>
+<defs>
+<clipPath id="clip0_0_188">
+<rect width="38" height="38" fill="white"/>
+</clipPath>
+</defs>
+</svg>

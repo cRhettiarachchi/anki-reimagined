@@ -113,6 +113,8 @@ class DeckBrowser:
             self.set_current_deck(DeckId(int(arg)))
         elif cmd == "opts":
             self._showOptions(arg)
+        elif cmd == "find":
+            self.mw.onStudyDeck()
         elif cmd == "shared":
             self._onShared()
         elif cmd == "import":
@@ -145,17 +147,6 @@ class DeckBrowser:
     # HTML generation
     ##########################################################################
 
-    _body = """
-<center>
-<table cellspacing=0 cellpadding=3>
-%(tree)s
-</table>
-
-<br>
-%(stats)s
-</center>
-"""
-
     def _renderPage(self, reuse: bool = False) -> None:
         if not reuse:
 
@@ -187,10 +178,30 @@ class DeckBrowser:
             stats="",
         )
         gui_hooks.deck_browser_will_render_content(self, content)
+        featured = self.mw.col.decks.find_deck_in_tree(data.tree, data.current_deck_id)
+        if featured is None and data.tree.children:
+            featured = data.tree.children[0]
+        hero = ""
+        if featured:
+            hero = f"""
+<section class="featured-deck">
+  <div><div class="eyebrow">{tr.decks_deck()}</div><h2>{html.escape(featured.name)}</h2>
+  <p>{tr.qt_misc_unmarked_count(count=featured.unmarked_count)}</p>
+  {self.mw.button(f"open:{featured.deck_id}", tr.qt_misc_open_study_groups(), class_="primary")}</div>
+  <img class="bookplate" src="/_anki/imgs/shiori-collection-bookplate.svg" alt="">
+</section>"""
         self.web.stdHtml(
             self._v1_upgrade_message(data.sched_upgrade_required)
-            + self._body % content.__dict__,
-            css=["css/deckbrowser.css"],
+            + f"""
+<main class="shiori-page collection-page">
+    <div class="eyebrow">{tr.qt_misc_collection()}</div>
+    <header class="collection-heading"><h1>{tr.qt_misc_your_decks()}</h1>
+    {self.mw.button("find", tr.qt_misc_find_deck() + " &nbsp; /", "/")}</header>
+    {hero}
+    <div class="deck-panel"><table>{content.tree}</table></div>
+    <footer class="collection-actions">{self._deck_buttons()}</footer>{content.stats}
+</main>""",
+            css=["css/shiori.css", "css/deckbrowser.css"],
             js=[
                 "js/vendor/jquery.min.js",
                 "js/vendor/jquery-ui.min.js",
@@ -198,7 +209,7 @@ class DeckBrowser:
             ],
             context=self,
         )
-        self._drawButtons()
+        self.bottom.clear()
         if offset is not None:
             self._scrollToOffset(offset)
         gui_hooks.deck_browser_did_render(self)
@@ -222,12 +233,9 @@ class DeckBrowser:
 
     def _render_deck_node(self, node: DeckTreeNode, ctx: RenderDeckNodeContext) -> str:
         if node.collapsed:
-            prefix = "+"
+            prefix = "›"
         else:
-            prefix = "−"
-
-        def indent() -> str:
-            return "&nbsp;" * 6 * (node.level - 1)
+            prefix = "⌄"
 
         if node.deck_id == ctx.current_deck_id:
             klass = "deck current"
@@ -245,8 +253,9 @@ class DeckBrowser:
         # deck link
         if node.children:
             collapse = (
-                "<a class=collapse href=# onclick='return pycmd(\"collapse:%d\")'>%s</a>"
-                % (node.deck_id, prefix)
+                f'<button class="collapse" aria-expanded="{str(not node.collapsed).lower()}" '
+                f'aria-label="{html.escape(node.name, quote=True)}" '
+                f"onclick=\"pycmd('collapse:{node.deck_id}')\">{prefix}</button>"
             )
         else:
             collapse = "<span class=collapse></span>"
@@ -254,22 +263,20 @@ class DeckBrowser:
             extraclass = "filtered"
         else:
             extraclass = ""
-        buf += """
-
-        <td class=decktd>%s%s<a class="deck %s"
-        href=# onclick="return pycmd('open:%d')">%s</a></td>""" % (
-            indent(),
-            collapse,
-            extraclass,
-            node.deck_id,
-            html.escape(node.name),
-        )
+        icon = "deck" if node.level == 1 or node.children else "file"
+        if not node.total_including_children:
+            icon = "empty"
+        buf += f"""
+<td class=decktd><div class="deck-row-name" style="--depth:{node.level - 1}">{collapse}
+<a class="deck {extraclass}" href="#" onclick="if (!event.shiftKey) return pycmd('open:{node.deck_id}'); return false">
+<img src="/_anki/imgs/shiori-{icon}.svg" alt=""><span>{html.escape(node.name)}</span></a></div></td>"""
 
         # options
         buf += (
             f"<td class=count>{node.unmarked_count}</td>"
-            "<td align=center class=opts><a onclick='return pycmd(\"opts:%d\");'>"
-            "<img src='/_anki/imgs/gears.svg' class=gears></a></td></tr>" % node.deck_id
+            f"<td class=opts><button aria-label='{html.escape(tr.qt_misc_deck_actions(), quote=True)}' "
+            f"onclick='pycmd(\"opts:{node.deck_id}\")'>"
+            "<img src='/_anki/imgs/shiori-gear.svg' alt=''></button></td></tr>"
         )
         # children
         if not node.collapsed:
@@ -366,7 +373,7 @@ class DeckBrowser:
         ["Ctrl+Shift+I", "import", tr.decks_import_file()],
     ]
 
-    def _drawButtons(self) -> None:
+    def _deck_buttons(self) -> str:
         buf = ""
         drawLinks = deepcopy(self.drawLinks)
         for b in drawLinks:
@@ -374,11 +381,7 @@ class DeckBrowser:
                 b[0] = tr.actions_shortcut_key(val=shortcut(b[0]))
             buf += """
 <button title='%s' onclick='pycmd(\"%s\");'>%s</button>""" % tuple(b)
-        self.bottom.draw(
-            buf=buf,
-            link_handler=self._linkHandler,
-            web_context=DeckBrowserBottomBar(self),
-        )
+        return buf
 
     def _onShared(self) -> None:
         openLink(f"{aqt.appShared}decks")

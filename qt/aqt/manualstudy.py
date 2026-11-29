@@ -10,9 +10,10 @@ from bisect import bisect_left, insort
 from anki.cards import Card, CardId
 from anki.cards_pb2 import ManualStudyCards
 from anki.cards_pb2 import ManualStudyStatus as Status
-from anki.collection import OpChanges, OpChangesWithCount
+from anki.collection import Collection, OpChanges, OpChangesWithCount
 from anki.decks import DeckId
 from anki.errors import NotFoundError
+from anki.stdmodels import StockNotetypeKind, _get_stock_notetype
 from aqt import AnkiQt
 from aqt.browser.previewer import CardPreview
 from aqt.errors import show_exception
@@ -30,6 +31,9 @@ class ManualStudy(CardPreview):
         self.mw = mw
         self._web = mw.web
         self._deck_id = deck_id
+        self._basic_css = _get_stock_notetype(mw.col, StockNotetypeKind.KIND_BASIC)[
+            "css"
+        ]
         self._view: Status.V | None = None
         self._groups: dict[Status.V, list[int]] = {
             Status.UNMARKED: [],
@@ -43,6 +47,7 @@ class ManualStudy(CardPreview):
         self._deck_name = ""
         self._generation = 0
         self._refresh_pending = False
+        self._empty_page = False
 
     @property
     def _ids(self) -> list[int]:
@@ -55,37 +60,54 @@ class ManualStudy(CardPreview):
         av_player.stop_and_clear_queue()
         self._view = None
         self._card = None
+        self._empty_page = False
+        self.mw.toolbar.set_study_header()
         self.mw.web.allow_drops = False
         self.mw.clearStateShortcuts()
         self.mw.setStateShortcuts([("Escape", self._back)])
         options = "".join(
             self.mw.button(
                 command,
-                f"<span>{html.escape(label)}</span> <span id='{command}-count'></span>",
+                f'<img src="/_anki/imgs/shiori-{icon}.svg" alt=""><strong>{html.escape(label)}</strong>'
+                f'<span id="{command}-count"></span><img src="/_anki/imgs/shiori-chev.svg" alt="">',
                 id=command,
                 extra="disabled",
             )
-            for command, label in (
-                ("view-deck", tr.qt_misc_unmarked()),
-                ("view-familiar", tr.qt_misc_familiar()),
-                ("view-known", tr.qt_misc_known()),
+            for command, icon, label in (
+                ("view-deck", "unmarked", tr.qt_misc_unmarked()),
+                ("view-familiar", "familiar", tr.qt_misc_familiar()),
+                ("view-known", "known", tr.qt_misc_known()),
             )
         )
         self.mw.web.set_bridge_command(self._command, self)
         self.mw.web.stdHtml(
-            f'<main class="study-groups"><h1 id="deck-name"></h1>'
-            f'<section aria-label="{html.escape(tr.qt_misc_study_groups())}">{options}</section></main>',
-            css=["css/deckbrowser.css"],
+            f"""
+<main class="shiori-page">
+    <div class="eyebrow">{tr.actions_decks()} &nbsp;/&nbsp; {tr.qt_misc_study_groups()}</div>
+    <h1 id="deck-name"></h1>{self.mw.button("back", "‹ &nbsp;" + tr.actions_decks(), id="back")}
+    <div class="group-layout">
+        <section class="group-panel"><h2 class="eyebrow">{tr.qt_misc_study_groups()}</h2>{options}</section>
+        <aside class="scope-panel"><h2 class="eyebrow">{tr.qt_misc_deck_scope()}</h2>
+            <h3 id="scope-name"></h3><p id="subdecks" hidden></p><hr>
+            <p>{tr.qt_misc_card_order()}</p><strong>{tr.qt_misc_oldest_card_first()}</strong>
+            {self.mw.button("options", tr.qt_misc_deck_actions())}</aside>
+    </div>
+</main>""",
+            css=["css/shiori.css", "css/deckbrowser.css"],
             context=self,
         )
-        BottomBar(self.mw, self.mw.bottomWeb).draw(
-            self.mw.button("back", tr.actions_decks()), self, self._command
-        )
+        BottomBar(self.mw, self.mw.bottomWeb).clear()
         self.mw.web.setFocus()
         self.refresh()
 
+    def _card_body_classes(self, card: Card) -> str:
+        classes = super()._card_body_classes(card)
+        if card.note_type()["css"] == self._basic_css:
+            classes += " shiori-paper"
+        return classes
+
     def _show_study_screen(self) -> None:
-        self._setup_web_view()
+        self._setup_web_view(extra_css=("css/shiori-card.css",))
         self.mw.clearStateShortcuts()
         self.mw.setStateShortcuts(
             [
@@ -103,21 +125,22 @@ class ManualStudy(CardPreview):
         button = self.mw.button
         controls = f"""
 <div class="manual-study">
-    <div class="manual-status" aria-live="polite">
-        <strong id="deck-name"></strong><span id="list-name"></span><span id="position"></span>
-        {button("back", tr.qt_misc_study_groups(), id="back")}
-        {button("view-familiar", tr.qt_misc_familiar(), id="view-familiar")}
-        {button("view-known", tr.qt_misc_known(), id="view-known")}
-    </div>
-    <div class="manual-controls">
+    <div class="manual-nav" id="navigation">
         {button("previous", tr.qt_misc_previous_card(), "←", id="previous", extra="disabled")}
-        {button("flip", tr.studying_show_answer(), "Space", id="flip", extra="disabled")}
+        {button("flip", tr.studying_show_answer(), "Space", id="flip", class_="primary", extra="disabled")}
         {button("next", tr.qt_misc_next_card(), "→", id="next", extra="disabled")}
-        {button("edit", tr.studying_edit(), "E", id="edit", extra="disabled")}
+    </div>
+    <div class="manual-actions" id="card-actions">
+        <span class="eyebrow">{tr.qt_misc_card_actions()}</span>
         {button("mark-familiar", tr.qt_misc_mark_familiar(), "F", id="mark-familiar", extra="disabled")}
         {button("mark-known", tr.qt_misc_mark_known(), "K", id="mark-known", extra="disabled")}
         {button("unmark", tr.qt_misc_unmark(), "U", id="unmark", extra="hidden")}
-        {button("add", tr.actions_add_note(), id="add", extra="hidden")}
+        {button("edit", tr.qt_misc_edit_note(), "E", id="edit", extra="disabled")}
+    </div>
+    <div class="manual-switch">
+        {button("view-deck", tr.qt_misc_unmarked(), id="view-deck")}
+        {button("view-familiar", tr.qt_misc_familiar(), id="view-familiar")}
+        {button("view-known", tr.qt_misc_known(), id="view-known")}
     </div>
 </div>"""
         BottomBar(self.mw, self.mw.bottomWeb).draw(controls, self, self._command)
@@ -154,10 +177,28 @@ class ManualStudy(CardPreview):
 
         self._loading = True
 
-        def loaded(cards: ManualStudyCards) -> None:
+        choosing_group = self._view is None
+
+        def get_data(col: Collection) -> tuple[ManualStudyCards, str]:
+            cards = col._backend.get_manual_study_cards(self._deck_id)
+            scope = ""
+            if choosing_group and cards.deck_name:
+                children = col.decks.children(self._deck_id)
+                if len(children) > 3:
+                    scope = col.tr.qt_misc_subdeck_count(count=len(children))
+                elif children:
+                    names = ", ".join(
+                        name.removeprefix(cards.deck_name + "::")
+                        for name, _ in children
+                    )
+                    scope = col.tr.qt_misc_includes_subdecks(name=names)
+            return cards, scope
+
+        def loaded(result: tuple[ManualStudyCards, str]) -> None:
             if not self._active() or self._generation != generation:
                 return
             self._loading = False
+            cards, scope = result
             if not cards.deck_name:
                 self.mw.moveToState("deckBrowser")
                 return
@@ -170,6 +211,9 @@ class ManualStudy(CardPreview):
             if self._view is None:
                 self.mw.web.eval(f"""
 document.getElementById("deck-name").textContent = {json.dumps(cards.deck_name)};
+document.getElementById("scope-name").textContent = {json.dumps(cards.deck_name)};
+document.getElementById("subdecks").textContent = {json.dumps(scope)};
+document.getElementById("subdecks").hidden = {json.dumps(not scope)};
 for (const [id, count] of Object.entries({{
     "view-deck": {len(cards.unmarked)},
     "view-familiar": {len(cards.familiar)},
@@ -184,7 +228,7 @@ for (const [id, count] of Object.entries({{
 
         QueryOp(
             parent=self.mw,
-            op=lambda col: col._backend.get_manual_study_cards(self._deck_id),
+            op=get_data,
             success=loaded,
         ).run_in_background()
 
@@ -265,8 +309,12 @@ for (const [id, count] of Object.entries({{
         ).success(moved).failure(failed).run_in_background(initiator=self)
 
     def _load_current(self) -> None:
+        assert self._view is not None
         old = self._card
         if self._ids:
+            if self._empty_page:
+                self._setup_web_view(extra_css=("css/shiori-card.css",))
+                self._empty_page = False
             try:
                 self._card = self.mw.col.get_card(CardId(self._ids[self._index]))
             except NotFoundError:
@@ -282,7 +330,6 @@ for (const [id, count] of Object.entries({{
             self._card = None
             self._state = "question"
             av_player.stop_and_clear_queue()
-            self._update_flag_and_mark_icons(None)
             if self._view == Status.FAMILIAR:
                 message = tr.qt_misc_no_familiar_cards()
             elif self._view == Status.KNOWN:
@@ -291,8 +338,35 @@ for (const [id, count] of Object.entries({{
                 message = tr.qt_misc_all_cards_marked()
             else:
                 message = tr.qt_misc_deck_is_empty()
-            self.mw.web.eval(f'_showQuestion({json.dumps(message)}, "", "");')
+            is_unmarked = self._view == Status.UNMARKED
+            hint = (
+                tr.qt_misc_revisit_marked()
+                if is_unmarked and any(self._groups.values())
+                else ""
+            )
+            add = (
+                self.mw.button("add", tr.actions_add_note(), class_="primary", id="add")
+                if is_unmarked
+                else ""
+            )
+            self._empty_page = True
+            self.mw.web.set_bridge_command(self._command, self)
+            self.mw.web.stdHtml(
+                f"""<main class="shiori-page empty-page"><section>
+<div class="eyebrow">{self._group_names()[self._view]}</div>
+<h2>{message}</h2><p>{hint}</p><div>{add} {self.mw.button("back", tr.qt_misc_study_groups())}</div>
+</section></main>""",
+                css=["css/shiori.css", "css/deckbrowser.css"],
+                context=self,
+            )
         self._update_controls()
+
+    def _group_names(self) -> dict[Status.V, str]:
+        return {
+            Status.UNMARKED: tr.qt_misc_unmarked(),
+            Status.FAMILIAR: tr.qt_misc_familiar(),
+            Status.KNOWN: tr.qt_misc_known(),
+        }
 
     def _update_controls(self) -> None:
         count = len(self._ids)
@@ -306,25 +380,22 @@ for (const [id, count] of Object.entries({{
             if self._state == "question"
             else tr.qt_misc_show_question()
         )
-        names = {
-            Status.UNMARKED: "",
-            Status.FAMILIAR: tr.qt_misc_familiar(),
-            Status.KNOWN: tr.qt_misc_known(),
-        }
+        names = self._group_names()
         view = self._view
         assert view is not None
+        self.mw.toolbar.set_study_header(
+            self._deck_name, names[view] if count else "", position
+        )
         cid = str(self._card.id) if self._card else ""
         self.mw.bottomWeb.eval(f"""
 (() => {{
     const el = id => document.getElementById(id);
-    el("deck-name").textContent = {json.dumps(self._deck_name)};
-    el("list-name").textContent = {json.dumps(names[view])};
-    el("list-name").hidden = {json.dumps(view == Status.UNMARKED)};
+    el("view-deck").hidden = {json.dumps(view == Status.UNMARKED)};
+    el("view-deck").textContent = {json.dumps(f"{names[Status.UNMARKED]} ({len(self._groups[Status.UNMARKED])})")};
     el("view-familiar").hidden = {json.dumps(view == Status.FAMILIAR)};
     el("view-known").hidden = {json.dumps(view == Status.KNOWN)};
     el("view-familiar").textContent = {json.dumps(f"{names[Status.FAMILIAR]} ({len(self._groups[Status.FAMILIAR])})")};
     el("view-known").textContent = {json.dumps(f"{names[Status.KNOWN]} ({len(self._groups[Status.KNOWN])})")};
-    el("position").textContent = {json.dumps(position)};
     el("flip").textContent = {json.dumps(flip)};
     el("previous").disabled = {json.dumps(self._index == 0)};
     el("next").disabled = {json.dumps(self._index + 1 >= count)};
@@ -337,7 +408,7 @@ for (const [id, count] of Object.entries({{
         el(id).disabled = {json.dumps(self._writing or not count)};
         el(id).onclick = () => pycmd(id + ":" + {json.dumps(cid)});
     }}
-    el("add").hidden = {json.dumps(bool(count) or view != Status.UNMARKED)};
+    el("navigation").hidden = el("card-actions").hidden = {json.dumps(not count)};
 }})();
 """)
         self.mw.bottomWeb.adjustHeightToFit()
@@ -382,6 +453,8 @@ for (const [id, count] of Object.entries({{
             self.open_list(Status.KNOWN)
         elif cmd == "back":
             self._back()
+        elif cmd == "options" and self._view is None:
+            self.mw.deckBrowser._showOptions(str(self._deck_id))
         elif cmd == "previous":
             self.move(-1)
         elif cmd == "next":

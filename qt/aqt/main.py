@@ -822,6 +822,7 @@ class AnkiQt(QMainWindow):
 
     def _manualStudyCleanup(self, newState: MainWindowState) -> None:
         aqt.sound.av_player.stop_and_clear_queue()
+        self.toolbar.set_study_header()
         self.web.allow_drops = False
         self.form.actionCreateFiltered.setShortcuts(self._filtered_deck_shortcuts)
         del self.manual_study

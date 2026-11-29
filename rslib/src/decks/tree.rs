@@ -244,16 +244,23 @@ impl From<DeckTreeNode> for LegacyDueCounts {
 
 impl Collection {
     pub(crate) fn manual_study_deck_tree(&mut self) -> Result<DeckTreeNode> {
-        fn populate(node: &mut DeckTreeNode, counts: &HashMap<DeckId, u32>) -> u32 {
-            node.unmarked_count = counts.get(&DeckId(node.deck_id)).copied().unwrap_or(0);
+        fn populate(node: &mut DeckTreeNode, counts: &HashMap<DeckId, (u32, u32)>) {
+            let (unmarked, total) = counts
+                .get(&DeckId(node.deck_id))
+                .copied()
+                .unwrap_or_default();
+            node.unmarked_count = unmarked;
+            node.total_in_deck = total;
+            node.total_including_children = total;
             for child in &mut node.children {
-                node.unmarked_count += populate(child, counts);
+                populate(child, counts);
+                node.unmarked_count += child.unmarked_count;
+                node.total_including_children += child.total_including_children;
             }
-            node.unmarked_count
         }
 
         let mut tree = self.deck_tree(None)?;
-        populate(&mut tree, &self.storage.unmarked_counts_by_deck()?);
+        populate(&mut tree, &self.storage.manual_counts_by_deck()?);
         Ok(tree)
     }
 
@@ -387,6 +394,8 @@ mod test {
         assert_eq!(parent.unmarked_count, 3);
         assert_eq!(child.unmarked_count, 2);
         assert_eq!(child.children[0].unmarked_count, 0);
+        assert_eq!(child.children[0].total_in_deck, 2);
+        assert_eq!(parent.total_including_children, 5);
         assert_eq!(root.children[1].unmarked_count, 1);
         Ok(())
     }

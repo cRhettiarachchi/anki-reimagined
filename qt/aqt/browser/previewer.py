@@ -59,12 +59,12 @@ class CardPreview:
         elif self._state == "answer":
             replay_audio(card, False)
 
-    def _setup_web_view(self) -> None:
+    def _setup_web_view(self, *, extra_css: tuple[str, ...] = ()) -> None:
         assert self._web is not None
 
         self._web.stdHtml(
             self.mw.reviewer.revHtml(),
-            css=["css/reviewer.css"],
+            css=["css/reviewer.css", *extra_css],
             js=[
                 "js/mathjax.js",
                 "js/vendor/mathjax/tex-chtml-full.js",
@@ -100,6 +100,9 @@ class CardPreview:
     ) -> str:
         return re.sub(r"\[\[type:[^]]+\]\]", "", txt)
 
+    def _card_body_classes(self, card: Card) -> str:
+        return theme_manager.body_classes_for_card_ord(card.ord)
+
     def _display_card(self) -> None:
         c = self.card()
         self._update_flag_and_mark_icons(c)
@@ -129,7 +132,7 @@ class CardPreview:
                 txt = ans_txt
             txt = self.type_ans_preview_filter(txt, self._state)
 
-            bodyclass = theme_manager.body_classes_for_card_ord(c.ord)
+            bodyclass = self._card_body_classes(c)
 
             assert self._web is not None
 

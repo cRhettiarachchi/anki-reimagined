@@ -1,0 +1,4 @@
+module AnkiMobile {
+    header "AnkiMobile.h"
+    export *
+}

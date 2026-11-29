@@ -66,6 +66,41 @@ impl Collection {
         self.render_card(&note, &card, &nt, template, browser, partial_render)
     }
 
+    /// Render the two faces for readers that display text and have no typing
+    /// widget.
+    pub fn render_existing_card_text(&mut self, cid: CardId) -> Result<(String, String)> {
+        let rendered = self.render_existing_card(cid, false, false)?;
+        let front = crate::text::html_to_review_text(&rendered.question());
+        let answer = rendered.answer();
+        if !crate::text::TYPE_TAG.is_match(&answer) {
+            return Ok((front, crate::text::html_to_review_text(&answer)));
+        }
+        let card = self.storage.get_card(cid)?.or_invalid("no such card")?;
+        let note = self
+            .storage
+            .get_note(card.note_id)?
+            .or_invalid("no such note")?;
+        let nt = self
+            .get_notetype(note.notetype_id)?
+            .or_invalid("no such notetype")?;
+        let answer = crate::text::TYPE_TAG.replace_all(&answer, |caps: &regex::Captures| {
+            let mut parts = caps[1].rsplit(':');
+            let field = parts
+                .next()
+                .and_then(|name| nt.get_field_ord(name))
+                .and_then(|index| note.fields().get(index));
+            match field {
+                Some(value) if parts.any(|part| part == "cloze") => {
+                    crate::cloze::extract_cloze_for_typing(value, card.template_idx + 1)
+                        .into_owned()
+                }
+                Some(value) => value.clone(),
+                None => String::new(),
+            }
+        });
+        Ok((front, crate::text::html_to_review_text(&answer)))
+    }
+
     /// Render a card that may not yet have been added.
     /// The provided ordinal will be used if the template has not yet been
     /// saved. If fill_empty is set, note will be mutated.
@@ -234,6 +269,22 @@ mod test {
         let out = col.render_uncommitted_card(&mut note, &nt.templates[0], 0, false, false)?;
         assert_eq!(&out.question(), "front");
 
+        Ok(())
+    }
+
+    #[test]
+    fn text_review_reveals_the_expected_answer_to_a_typing_card() -> Result<()> {
+        let mut col = Collection::new();
+        let nt = col
+            .get_notetype_by_name("Basic (type in the answer)")?
+            .unwrap();
+        crate::tests::NoteAdder::new(&nt)
+            .fields(&["<b>Leaf stalk?</b>[sound:leaf.mp3]", "Petiole &amp; stem"])
+            .add(&mut col);
+        let cid = col.get_first_card().id;
+        let (question, answer) = col.render_existing_card_text(cid)?;
+        assert_eq!(question, "Leaf stalk?");
+        assert_eq!(answer, "Leaf stalk?\nPetiole & stem");
         Ok(())
     }
 
